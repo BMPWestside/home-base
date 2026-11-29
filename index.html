@@ -1026,6 +1026,8 @@
   .sp-tag{position:relative;margin-top:10px;display:flex;gap:10px;font:800 11.5px/1 -apple-system,system-ui,sans-serif;letter-spacing:1.6px;text-transform:uppercase;opacity:0;animation:spUp .55s 1.75s cubic-bezier(.2,.8,.2,1) forwards}
   @keyframes spUp{0%{opacity:0;transform:translateY(12px)}100%{opacity:1;transform:none}}
   @media (prefers-reduced-motion: reduce){.sp-img,.sp-name,.sp-tag,.sp-orb{animation:none!important;opacity:1;transform:none;clip-path:none}.sp-ring,.sp-shine,.sp-glow{display:none}}
+  .lrow{flex-wrap:wrap}.lrow .pill{white-space:nowrap}
+  .extic img{image-rendering:auto;-webkit-backface-visibility:hidden;transform:translateZ(0)}
 </style>
 <script>
 (function(){
@@ -2506,17 +2508,17 @@ function knockOutBackground(cv){
   ctx.putImageData(im, 0, 0);
   return true;
 }
-function logoCanvas(img){
-  const N = 128, sc = Math.min(N/img.width, N/img.height, 1);
+function logoCanvas(img, N = 128){
+  N = N || 128; const sc = Math.min(N/img.width, N/img.height, 1);
   const cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(img.width*sc)); cv.height = Math.max(1, Math.round(img.height*sc));
-  cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+  const cx2 = cv.getContext("2d"); cx2.imageSmoothingEnabled = true; cx2.imageSmoothingQuality = "high"; cx2.drawImage(img, 0, 0, cv.width, cv.height);
   knockOutBackground(cv);
   return cv.toDataURL("image/png");
 }
-function resizeLogo(file){
+function resizeLogo(file, N){
   return new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(file);
-    img.onload = () => { URL.revokeObjectURL(url); try { res(logoCanvas(img)); } catch(e){ rej(e); } };
+    img.onload = () => { URL.revokeObjectURL(url); try { res(logoCanvas(img, N)); } catch(e){ rej(e); } };
     img.onerror = rej; img.src = url;
   });
 }
@@ -2561,7 +2563,9 @@ function showSettings(listId, sub){
       <form class="rename" id="rn"><input id="rnIn" value="${esc(c.title)}" placeholder="List name"><button>Rename</button></form>
       <div class="lrow"><div class="prev">${c.logo?`<img src="${c.logo}" alt="">`:(c.icon||"🙂")}</div>
         <label class="pill c" style="cursor:pointer">Upload logo<input type="file" accept="image/*" id="logoIn" hidden></label>
+        <button class="pill" id="webLogo">🌐 Website icon</button>
         <button class="pill" id="emo">Emoji</button>${c.logo?`<button class="pill" id="rmLogo">Remove</button>`:""}</div>
+      <div id="webBox" style="display:none;margin:8px 0 0;gap:6px" class="lrow"><input id="webDom" placeholder="e.g. coles.com.au" autocomplete="off" autocapitalize="off" inputmode="url" style="flex:1;min-width:0;padding:10px 12px;border-radius:12px;border:1px solid rgba(var(--wl),.3);background:rgba(var(--wl),.12);color:var(--ink);font:inherit"><button class="pill c" id="webUse">Use</button></div>
       <div class="acts2">
         <button data-a="send">📤 Send list</button>
         <button data-a="uncheck">↺ Untick all</button>
@@ -2581,6 +2585,17 @@ function showSettings(listId, sub){
       try { c.logo = await resizeLogo(f); c.logoT = 1; save(); refreshAll(); showSettings(c.id); toast("Logo added"); } catch(_){ toast("Couldn't read that image"); }
     };
     menu.querySelector("#emo").onclick = () => showSettings(c.id, "icon");
+    menu.querySelector("#webLogo").onclick = () => { const bx = menu.querySelector("#webBox"); bx.style.display = "flex"; menu.querySelector("#webDom").focus(); };
+    menu.querySelector("#webUse").onclick = () => {
+      const d = menu.querySelector("#webDom").value.trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "").toLowerCase();
+      if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)){ toast("Type a website like coles.com.au"); return; }
+      const url = "https://www.google.com/s2/favicons?domain=" + encodeURIComponent(d) + "&sz=256";
+      const img = new Image(); img.crossOrigin = "anonymous";
+      const done = v => { c.logo = v; c.logoT = 1; save(); refreshAll(); showSettings(c.id); toast("Website icon added"); };
+      img.onload = () => { try { done(logoCanvas(img, 256)); } catch(e){ done(url); } };
+      img.onerror = () => { const i2 = new Image(); i2.onload = () => done(url); i2.onerror = () => toast("Couldn't find an icon for " + d); i2.src = url; };
+      img.src = url;
+    };
     const rm = menu.querySelector("#rmLogo"); if (rm) rm.onclick = () => { delete c.logo; save(); refreshAll(); showSettings(c.id); };
     menu.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
       const a = b.dataset.a;
@@ -4276,7 +4291,7 @@ function openExpense(id){
 }
 
 /* ---- shop tiles ---- */
-const exTileSrc = t => t.logo || (t.domain ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(t.domain)}&sz=128` : "");
+const exTileSrc = t => t.logo || (t.domain ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(t.domain)}&sz=256` : "");
 const exTileInit = n => (String(n).trim().split(/\s+/).map(w => w[0]).join("").slice(0, 2) || "?").toUpperCase();
 const exTileHue = n => { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 function exTileIcon(t){
@@ -4299,7 +4314,7 @@ function openExTile(id){
     </form>`;
   prev();
   menu.querySelector("#tN").oninput = prev;
-  menu.querySelector("#tLogo").onchange = async e => { const f = e.target.files[0]; if (!f) return; try { logo = await resizeLogo(f); domain = ""; prev(); } catch(_){ toast("Couldn't read that image"); } };
+  menu.querySelector("#tLogo").onchange = async e => { const f = e.target.files[0]; if (!f) return; try { logo = await resizeLogo(f, 256); domain = ""; prev(); } catch(_){ toast("Couldn't read that image"); } };
   menu.querySelector("#tWeb").onclick = () => { const b = menu.querySelector("#tWebBox"); b.style.display = ""; const i = menu.querySelector("#tDom"); i.focus(); i.oninput = () => { domain = i.value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, ""); logo = ""; prev(); }; if (i.value) i.oninput(); };
   const clr = menu.querySelector("#tClr"); if (clr) clr.onclick = () => { logo = ""; domain = ""; prev(); };
   const x = menu.querySelector("#tX"); if (x) x.onclick = closeMenu;
