@@ -4706,15 +4706,22 @@ function hbWxIcon(c, day){ if (c === 0 || c === 1) return day ? "☀️" : "🌙
 function hbWxHtml(){ let w = null; try { w = JSON.parse(localStorage.getItem("hb_wx") || "null"); } catch(e){} return w ? `<span class="wxi">${hbWxIcon(w.c, w.d)}</span><span class="wxt">${w.t}°</span>` : ""; }
 function hbWxLoad(){
   let w = null; try { w = JSON.parse(localStorage.getItem("hb_wx") || "null"); } catch(e){}
-  if (w && Date.now() - w.ts < 20 * 60 * 1000) return;
-  const go = (lat, lon) => fetch("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon + "&current=temperature_2m,weather_code,is_day&timezone=auto")
-    .then(r => r.json()).then(j => { const c = j.current; if (!c) return; try { localStorage.setItem("hb_wx", JSON.stringify({ t: Math.round(c.temperature_2m), c: c.weather_code, d: c.is_day, ts: Date.now() })); } catch(e){} const el = document.getElementById("hWx"); if (el) el.innerHTML = hbWxHtml(); }).catch(() => {});
-  let loc = null; try { loc = JSON.parse(localStorage.getItem("hb_wxloc") || "null"); } catch(e){}
-  if (loc) return go(loc.a, loc.o);
-  const fb = () => go(-33.75, 150.69);   // Penrith NSW if location isn't allowed
+  let last = null; try { last = JSON.parse(localStorage.getItem("hb_wxloc") || "null"); } catch(e){}
+  const go = (a, o) => {
+    const near = w && Math.abs(w.a - a) < 0.05 && Math.abs(w.o - o) < 0.05;    // same area (~5 km)
+    if (near && Date.now() - w.ts < 20 * 60 * 1000) return;                     // fresh enough
+    fetch("https://api.open-meteo.com/v1/forecast?latitude=" + a + "&longitude=" + o + "&current=temperature_2m,weather_code,is_day&timezone=auto")
+      .then(r => r.json()).then(j => { const c = j.current; if (!c) return; w = { t: Math.round(c.temperature_2m), c: c.weather_code, d: c.is_day, ts: Date.now(), a, o }; try { localStorage.setItem("hb_wx", JSON.stringify(w)); } catch(e){} const el = document.getElementById("hWx"); if (el) el.innerHTML = hbWxHtml(); }).catch(() => {});
+  };
+  const fb = () => last ? go(last.a, last.o) : go(-33.75, 150.69);   // last known place; Penrith only if never known
   if (!navigator.geolocation) return fb();
-  navigator.geolocation.getCurrentPosition(p => { const a = +p.coords.latitude.toFixed(2), o = +p.coords.longitude.toFixed(2); try { localStorage.setItem("hb_wxloc", JSON.stringify({ a, o })); } catch(e){} go(a, o); }, fb, { timeout: 8000, maximumAge: 3600000 });
+  navigator.geolocation.getCurrentPosition(p => {
+    const a = +p.coords.latitude.toFixed(2), o = +p.coords.longitude.toFixed(2);
+    try { localStorage.setItem("hb_wxloc", JSON.stringify({ a, o })); } catch(e){}
+    go(a, o);
+  }, fb, { timeout: 10000, maximumAge: 10 * 60 * 1000, enableHighAccuracy: false });
 }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && document.getElementById("hWx")) hbWxLoad(); });
 function hbGreeting(d){ const h = (d || new Date()).getHours(); const g = h < 12 ? "Good Morning" : h < 17 ? "Good Afternoon" : "Good Evening"; const nm = LOCAL.name ? LOCAL.name : LOCAL.nbLock ? "Srinath" : LOCAL.who === "D" ? "Deepthi" : "Surendra"; return g + ", " + nm; }
 function hbGreetHtml(){ const t = hbGreeting(), i = t.indexOf(","); return `<span class="hg">${t.slice(0, i + 1)}</span> <span class="hn">${t.slice(i + 2)}</span>`; }
 function renderHome(){
