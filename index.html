@@ -3150,7 +3150,7 @@ function bbOpenProvider(pid){
   const lastPaid = bbPaid().filter(b => b.provider === pid).sort((a,b) => (a.paidDate||"") < (b.paidDate||"") ? 1 : -1)[0];
   menu.innerHTML = `<div class="bsh">${bbAv(p,"sm")}<div><b>${esc(p.name)}</b><span>${esc(p.category)}</span></div></div>` +
     (BB.providers.some(x => x.id === pid) ? `<label class="bcatpick">Category <select id="pCat">${bbCatOptions(p.category)}</select></label>
-      <div class="blogo"><label class="pill">🖼 Change logo<input id="pLogo" type="file" accept="image/*" hidden></label><button class="pill" id="pWeb">🌐 Website icon</button>${p.logo || p.domain ? `<button class="pill" id="pNoLogo">Initials</button>` : ""}</div>` : "") +
+      <div class="blogo"><button class="pill" id="pRen">✏️ Edit name</button><label class="pill">🖼 Change logo<input id="pLogo" type="file" accept="image/*" hidden></label><button class="pill" id="pWeb">🌐 Website icon</button>${p.logo || p.domain ? `<button class="pill" id="pNoLogo">Initials</button>` : ""}</div>` : "") +
     (list.length ? list.map(bbBillCard).join("") : (lastPaid ? bbBillCard(lastPaid) : `<div class="bempty">No bills yet.</div>`)) +
     bbHistory(pid) + `<button class="sdone" id="cx">Close</button>`;
   bbBindSheet(); openMenu();
@@ -3161,6 +3161,15 @@ function bbOpenProvider(pid){
   const pw = menu.querySelector("#pWeb");
   if (pw) pw.onclick = () => { const d = (prompt("Company website (e.g. agl.com.au)", p.domain || "") || "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
     if (d) saveProv({ domain:d, logo:"" }, "Using the " + d + " icon"); };
+  const pr = menu.querySelector("#pRen");
+  if (pr) pr.onclick = () => {
+    const n = (prompt("Name for this tile", p.name) || "").trim().replace(/\s+/g, " ").slice(0, 40);
+    if (!n || n === p.name) return;
+    if (BB.providers.some(x => x.id !== p.id && String(x.name).trim().toLowerCase() === n.toLowerCase())){ toast(`"${n}" already exists`); return; }
+    const w = n.split(/\s+/), short = (w.length > 1 ? w[0][0] + w[1][0] : n.slice(0, 2)).toUpperCase();
+    const lp = BB.providers.find(x => x.id === p.id); if (lp){ lp.name = n; lp.short = short; }
+    bbRun(() => bbCall("provider", { provider: { id: p.id, name: n, short } }), "Renamed to " + n).then(() => { renderBillsSafe(); bbOpenProvider(pid); });
+  };
   const pn = menu.querySelector("#pNoLogo"); if (pn) pn.onclick = () => saveProv({ logo:"", domain:"" }, "Showing initials");
   const pc = menu.querySelector("#pCat");
   if (pc) pc.addEventListener("input", () => { if (pc.value === "__newcat") return; const c = pc.value; if (c === p.category) return;
