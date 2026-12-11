@@ -979,6 +979,39 @@
   .band{border:1px solid rgba(var(--wl),.18);border-radius:18px;-webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5);box-shadow:inset 0 1px 0 rgba(var(--wl),.12)}
   .sheet{-webkit-backdrop-filter:blur(30px) saturate(1.5);backdrop-filter:blur(30px) saturate(1.5)}
   .item:not(.confirm) .fg{box-shadow:inset 0 0 0 1px rgba(var(--wl),.12)}
+
+  /* ---- Home: compact, fits the screen; only the middle list scrolls ---- */
+  body.home main#view{overflow:hidden;display:flex;flex-direction:column;padding-bottom:0}
+  body.home main#view > #shopban{flex:none}
+  body.home #home{flex:1;min-height:0;display:flex;flex-direction:column;padding-bottom:calc(70px + env(safe-area-inset-bottom))}
+  body.home #home > *{flex:none}
+  #home .hwel{margin:0 14px 8px;padding:10px 14px;gap:4px}
+  #home .hw1 b{font-size:18px}
+  #home .hwx{font-size:17px;min-height:22px}#home .hwx .wxi{font-size:19px}
+  #home .hw2 #hDateFull,#home .hw2 .hclock{font-size:14px}
+  .htiles{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:7px;margin:0 14px 8px}
+  .htile{display:flex;flex-direction:column;align-items:center;gap:1px;padding:8px 3px 7px;border-radius:15px;color:var(--ink);min-width:0}
+  .htile .hti{font-size:16px;line-height:1.1}
+  .htile b{font-size:16px;font-weight:900;color:var(--acc);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+  .htile.bad b{color:var(--bad)}
+  .htile small{font-size:10.5px;font-weight:700;color:var(--soft);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  .hlist{flex:1 1 0 !important;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;margin:0 14px 8px;padding:6px 12px 8px;border-radius:18px}
+  .hlist #today .pbars{margin:4px 0 6px}
+  .hlist .divider{margin:2px 4px 6px;opacity:.18}
+  .hsec + .hsec{margin-top:6px}
+  .hsh{display:flex;align-items:baseline;gap:8px;width:100%;padding:6px 2px 4px;text-align:left;color:var(--ink)}
+  .hsh span{flex:1;min-width:0;font-size:11.5px;font-weight:900;letter-spacing:.9px;text-transform:uppercase;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hsh em{font-style:normal;font-weight:900;font-size:14px;color:var(--acc);white-space:nowrap}
+  .hsh i{font-style:normal;font-size:16px;color:var(--soft);line-height:1}
+  .hlist .hl{display:flex;justify-content:space-between;gap:10px;padding:6px 2px;border-top:1px solid rgba(var(--wl),.08);font-size:14.5px;color:var(--ink)}
+  .hlist .hl b{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hlist .hl small{color:var(--soft);font-size:12.5px;white-space:nowrap}
+  .hlist .hl.late small{color:var(--bad);font-weight:800}.hlist .hl.mute,.hlist .hl.mute b{color:var(--soft);font-weight:600}
+  .hlist .hmore{font-size:12px;color:var(--soft);padding:3px 2px 0}
+  body.light .hlist .hl{border-top-color:rgba(60,40,120,.1)}
+  #home .hquick{padding:0 14px 6px;gap:7px}
+  #home .hquick button{flex-direction:row;justify-content:center;gap:6px;padding:9px 4px;border-radius:14px;font-size:13.5px}
+  #home .hquick button span{font-size:17px}
 </style>
 </head>
 <body>
@@ -4748,20 +4781,31 @@ function renderHome(){
   const ym = today.slice(0,7), mo = insData([ym]), pk = insData([exShift(ym, -1)]);
   const dd = n => n === 0 ? "today" : n === 1 ? "tomorrow" : "in " + n + " days";
   const when = it => { const a = RL.at(it), d = a.slice(0,10); return a <= now ? (d < today ? "Overdue" : "Now") : d === today ? a.slice(11,16) : fmtDate(d) + " " + a.slice(11,16); };
+  const late = it => RL.at(it) <= now;
+  const nBillsLate = bills.filter(b => daysTo(b.dueDate) < 0).length;
+  const sec = (go, label, meta, rows) => `<div class="hsec"><button class="hsh" data-go="${go}"><span>${label}</span><em>${meta}</em><i>›</i></button>${rows}</div>`;
+  const remRows = open.slice(0, 6).map(it => `<div class="hl ${late(it) ? "late" : ""}"><b>${esc(it.title || it.text || "Reminder")}</b><small>${when(it)}</small></div>`).join("")
+    + (open.length > 6 ? `<div class="hmore">+${open.length - 6} more in Reminders</div>` : "");
+  const tile = (go, ic, val, lbl, tone) => `<button class="htile exc ${tone || ""}" data-go="${go}"><span class="hti">${ic}</span><b>${val}</b><small>${lbl}</small></button>`;
+  const monLbl = exMonthLabel(ym).split(" ")[0];
   host.innerHTML = `
     <div class="exc hwel"><div class="hw1"><b id="hGreet">${hbGreetHtml()}</b><div class="hwx" id="hWx">${hbWxHtml()}</div></div><div class="hw2"><span id="hDateFull">${hbDateFull()}</span><span class="hclock" id="hTime">${new Date().toLocaleTimeString("en-AU", { hour:"numeric", minute:"2-digit" })}</span></div></div>
-    <div id="today"></div><div class="divider" id="tdiv" style="display:none"></div>
-    <div class="exc hcard" data-go="personal"><div class="hh"><span>⏰ Next reminders</span><em>${open.length ? open.length + " due" : "All clear"}</em></div>
-      ${next.map(it => `<div class="hl ${RL.at(it) <= now ? "late" : ""}"><b>${esc(it.title || it.text || "Reminder")}</b><small>${when(it)}</small></div>`).join("") || `<div class="hl mute">Nothing due in the next 5 days</div>`}
-      ${open.length > 3 ? `<div class="hmore">+${open.length - 3} more</div>` : ""}</div>
-    ${dates.length ? `<div class="exc hcard" data-go="personal"><div class="hh"><span>🎉 Important dates</span><em>${dates.length}</em></div>${dates.map(x => `<div class="hl"><b>${x.dt.icon || "📅"} ${esc(x.dt.name)}</b><small>${dd(x.days)}</small></div>`).join("")}</div>` : ""}
-    ${bills.length ? `<div class="exc hcard" data-go="bills"><div class="hh"><span>🧾 Bills coming up</span><em>${money0(bills.reduce((s, b) => s + b.amount, 0))}</em></div>
-      ${bills.map(b => `<div class="hl ${daysTo(b.dueDate) < 0 ? "late" : ""}"><b>${esc(bbProv(b.provider).name)}</b><small>${daysTo(b.dueDate) < 0 ? Math.abs(daysTo(b.dueDate)) + "d late" : dd(daysTo(b.dueDate))} · ${money(b.amount)}</small></div>`).join("")}</div>` : ""}
-    <div class="exc hcard" data-go="expenses"><div class="hh"><span>📊 ${exMonthLabel(ym).split(" ")[0]} so far</span><em>${money0(mo.total)}</em></div>
-      <div class="hl"><b>🧾 Bills</b><small>${money0(mo.tb)}</small></div><div class="hl"><b>💳 Expenses</b><small>${money0(mo.te)}</small></div>
-      ${pk.total > 0 ? `<div class="hmore">Last month ${money0(pk.total)}</div>` : ""}</div>
-    <div class="hquick"><button data-q="rem"><span>⏰</span>Reminder</button><button data-q="exp"><span>💳</span>Expense</button><button data-q="item"><span>🛒</span>List</button></div>
-    <div style="height:20px"></div>`;
+    <div class="htiles">
+      ${tile("personal", "⏰", open.length || "0", open.length ? "Reminders" : "All clear", open.some(late) ? "bad" : "")}
+      ${LOCAL.noBills ? "" : tile("bills", "🧾", bills.length ? money0(bills.reduce((s, b) => s + b.amount, 0)) : "$0", bills.length ? bills.length + " bill" + (bills.length === 1 ? "" : "s") + " · 7d" : "No bills · 7d", nBillsLate ? "bad" : "")}
+      ${tile("personal", "🎉", dates.length || "0", dates.length === 1 ? "Date · 7d" : "Dates · 7d")}
+      ${tile("expenses", "📊", money0(mo.total), monLbl + " so far")}
+    </div>
+    <div class="exc hlist" id="hList">
+      <div id="today"></div><div class="divider" id="tdiv" style="display:none"></div>
+      ${sec("personal", "⏰ Next reminders", open.length ? open.length + " in 5 days" : "All clear", remRows || `<div class="hl mute">Nothing due in the next 5 days</div>`)}
+      ${bills.length ? sec("bills", "🧾 Bills coming up", money0(bills.reduce((s, b) => s + b.amount, 0)),
+        bills.map(b => `<div class="hl ${daysTo(b.dueDate) < 0 ? "late" : ""}"><b>${esc(bbProv(b.provider).name)}</b><small>${daysTo(b.dueDate) < 0 ? Math.abs(daysTo(b.dueDate)) + "d late" : dd(daysTo(b.dueDate))} · ${money(b.amount)}</small></div>`).join("")) : ""}
+      ${dates.length ? sec("personal", "🎉 Important dates", dates.length, dates.map(x => `<div class="hl"><b>${x.dt.icon || "📅"} ${esc(x.dt.name)}</b><small>${dd(x.days)}</small></div>`).join("")) : ""}
+      ${sec("expenses", "📊 " + monLbl + " so far", money0(mo.total),
+        `<div class="hl"><b>🧾 Bills</b><small>${money0(mo.tb)}</small></div><div class="hl"><b>💳 Expenses</b><small>${money0(mo.te)}</small></div>${pk.total > 0 ? `<div class="hl mute"><b>Last month</b><small>${money0(pk.total)}</small></div>` : ""}`)}
+    </div>
+    <div class="hquick"><button data-q="rem"><span>⏰</span>Reminder</button><button data-q="exp"><span>💳</span>Expense</button><button data-q="item"><span>🛒</span>List</button></div>`;
   host.querySelectorAll("[data-go]").forEach(b => b.onclick = () => goTab(b.dataset.go));
   host.querySelector('[data-q="rem"]').onclick = () => goTab("personal", () => editRem(null, { list:"general" }));
   host.querySelector('[data-q="exp"]').onclick = () => openExQuick();
