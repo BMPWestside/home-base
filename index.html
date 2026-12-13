@@ -1413,7 +1413,7 @@ function logoHash(s){
 const logoHolders = (d = S) => [...((d.tabs||{}).shopping||[]), ...((d.tabs||{}).personal||[]), ...(d.exTiles||[])];
 const logoDocOn = () => !!(LOCAL.url && LOCAL.house) && !(LOCAL.noLogoDoc && Date.now() - LOCAL.noLogoDoc < 864e5);   // old script: try again once a day
 function packLogos(d){
-  if (!logoDocOn()) { logoHolders(d).forEach(x => { delete x.lg; }); return d; }
+  if (!logoDocOn()) { logoHolders(d).forEach(x => { if (x.logo) delete x.lg; }); return d; }   // keep a reference to a picture not downloaded yet
   logoHolders(d).forEach(x => {
     if (isBigLogo(x.logo)){ x.lg = logoHash(x.logo); delete x.logo; }
     else if (x.logo !== undefined) delete x.lg;            // a web address, or cleared: nothing to look up
@@ -1450,10 +1450,11 @@ async function pushLogos(){
   const need = knownLogos(), keys = Object.keys(need);
   const have = new Set(LOCAL.lHave || []);
   if (keys.every(k => have.has(k))) return;                   // the server already has every picture we use
-  let base = LOCAL.lVer || 0, server = {};
-  for (let tries = 0; tries < 4; tries++){
+  const used = new Set(keys); logoHolders().forEach(x => { if (x.lg) used.add(x.lg); });   // pictures our lists point at, downloaded or not
+  let base = -1, server = {};                                   // base -1: the first try always brings back the server's pictures to keep
+  for (let tries = 0; tries < 5; tries++){
     const now = Date.now(), m = {};
-    for (const k in server) if (need[k] || now - (server[k].at || 0) < 30*864e5) m[k] = server[k];   // keep the other phone's recent pictures
+    for (const k in server) if (used.has(k) || now - (server[k].at || 0) < 30*864e5) m[k] = server[k];   // never drop one in use; keep the other phone's recent ones
     keys.forEach(k => { m[k] = { d: need[k], at: (server[k] && server[k].at) || now }; });
     const r = await apiPost({ op:"put", doc:"logos", key:LOCAL.house, base, data:{ m } });
     if (r.ok){ LOCAL.lVer = r.version; LOCAL.lHave = Object.keys(m); delete LOCAL.noLogoDoc; saveLocal(); return; }
