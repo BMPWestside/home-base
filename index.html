@@ -1003,6 +1003,19 @@
   .pseg button.on .psn{background:rgba(0,0,0,.22);color:var(--onacc)}
   .pseg button.on .psn.bad{background:#e5483f;color:#fff}
   .pbody > #bands{padding-top:2px}
+  body.settings main#view{overflow:hidden;display:flex;flex-direction:column;padding-bottom:0}
+  body.settings main#view > #setpg{flex:1 1 0;min-height:0;display:flex;flex-direction:column;padding:0}
+  #setpg > .sseg{flex:none}
+  #setpg > .sbody{flex:1 1 0;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:0 14px calc(96px + env(safe-area-inset-bottom))}
+  .sbody .setc{padding:9px 10px 4px;margin-bottom:10px;border-radius:18px}
+  .sbody .sth{padding:0 4px 6px;font-size:11.5px}
+  .sbody .sg2x{gap:4px 6px;padding-bottom:6px}
+  .sbody .set-sel{padding:9px 30px 9px 11px;font-size:15px;margin:2px 4px 4px;width:calc(100% - 8px)}
+  .sbody .setr{padding:8px 4px;gap:10px}
+  .sbody .setr .si{width:30px;height:30px;font-size:16px;border-radius:10px}
+  .sbody .setr .sm b{font-size:15px}.sbody .setr .sm small{font-size:12px}
+  .sbody .setr .sc{font-size:22px}
+  .sbody .set-sel.sw{width:84px;flex:none;margin:0}
   /* shop tiles: two columns */
   #bands.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-content:start;position:relative}
   #bands.grid > .bw{margin:0}
@@ -5071,47 +5084,58 @@ function renderHome(){
   hbWxLoad();
 }
 
+let SSEG = "look";
+try { SSEG = localStorage.getItem("hb_sseg") || "look"; } catch(e){}
+if (!["look","feat","money","phone"].includes(SSEG)) SSEG = "look";
 function renderSettingsPage(){
   const host = document.getElementById("setpg"); if (!host) return;
   const GRP = { shopping:"L", personal:"R", bills:"H", expenses:"I", home:"N", settings:"N" };
   const sel = tab => { const g = GRP[tab], opt = ([k, t]) => `<option value="${k}" ${S.themes[tab] === k ? "selected" : ""}>${t.name}</option>`, all = Object.entries(THEMES);
     return `<select class="set-sel" data-theme="${tab}">${all.filter(([, t]) => t.g === g).map(opt).join("")}<optgroup label="More colours">${all.filter(([, t]) => t.g !== g).map(opt).join("")}</optgroup></select>`; };
   const row = (id, ic, label, sub) => `<button class="setr" id="${id}"><span class="si">${ic}</span><span class="sm"><b>${label}</b>${sub ? `<small>${sub}</small>` : ""}</span><span class="sc">›</span></button>`;
-  host.innerHTML = `
-    <div class="setc"><div class="sth">🎨 Appearance</div>
-      <div class="sg2x"><div style="grid-column:1/-1"><div class="sl">Mode</div><select class="set-sel" id="smode"><option value="auto">Auto (follow phone)</option><option value="light" ${S.mode === "light" ? "selected" : ""}>Light</option><option value="dark" ${S.mode === "dark" ? "selected" : ""}>Dark</option></select></div><div><div class="sl">Home</div>${sel("home")}</div><div><div class="sl">Lists</div>${sel("shopping")}</div><div><div class="sl">Reminders</div>${sel("personal")}</div><div><div class="sl">Expense Hub</div>${sel("bills")}</div><div><div class="sl">Insights</div>${sel("expenses")}</div>
-      <div><div class="sl">Text size</div><select class="set-sel" id="tsz"><option value="normal">Normal</option><option value="large" ${S.textSize === "large" ? "selected" : ""}>Large</option><option value="xl" ${S.textSize === "xl" ? "selected" : ""}>Extra large</option></select></div></div></div>
-    <div class="setc"><div class="sth">🛒 Lists</div>
-      <div class="setr plain"><span class="sm"><b>Shopping by aisle</b><small>Group items the way the shop is laid out</small></span><select class="set-sel" id="ais" style="width:90px"><option value="0">Off</option><option value="1" ${S.aisles ? "selected" : ""}>On</option></select></div>
-      ${row("sList", "📝", "Manage lists", "Rename, logo, emoji, delete")}</div>
-    <div class="setc"><div class="sth">⏰ Reminders</div>
-      ${row("sRem", "🔔", "Alerts & notifications", LOCAL.pushOn ? "Notifications are on" : "Notifications are off on this phone")}</div>
-    <div class="setc"><div class="sth">🧾 Expense Hub</div>
-      ${LOCAL.noBills ? "" : `${row("sLog", "📨", "Bill emails", "See what was read from your inbox")}${row("sCsv", "⬇︎", "Export bills", "Save every bill as a CSV file")}`}
-      ${row("sCsvE", "⬇︎", "Export expenses", "Save every expense as a CSV file")}</div>
-    <div class="setc"><div class="sth">🔄 Sync & sharing</div>
-      <div class="setr plain"><span class="sm"><small>${esc(typeof statusText === "function" ? statusText() : "")}</small></span></div>
-      ${row("sSync", "🔗", "Sync settings", "Google script, this phone is S or D, share link")}</div>
-    <div class="setc"><div class="sth">🔒 Security</div>${row("sLock", "🔐", "App lock", "Face ID / passcode when opening")}</div>
-    <div class="setc"><div class="sth">💾 Data</div>${row("sBk", "⬇︎", "Backup", "Copy everything as text")}${row("sRs", "⬆︎", "Restore", "Paste a backup")}</div>
-    <div class="setc"><div class="sth">ℹ︎ About</div>
-      ${row("sSplash", "✨", "Replay opening animation", "")}
-      <div class="setr plain"><span class="sm"><small>Home Base · Lists, Reminders, Expense Hub and Insights</small></span></div></div>
-    <div style="height:20px"></div>`;
-  const q = s => host.querySelector(s);
+  const field = (label, html) => `<div><div class="sl">${label}</div>${html}</div>`;
+  const synced = !!LOCAL.url, st = esc(typeof statusText === "function" ? statusText() : "");
+  const segs = [["look","🎨","Look"],["feat","🧩","Lists & alerts"],["money","🧾","Money"],["phone","📱","This phone"]];
+  const seg = `<div class="hubseg pseg sseg" id="sseg">${segs.map(([k, ic, l]) => `<button data-ss="${k}" class="${SSEG === k ? "on" : ""}"><span class="psi">${ic}</span>${l}${k === "phone" && !synced ? `<i class="psn bad">!</i>` : ""}</button>`).join("")}</div>`;
+  const body = {
+    look: `<div class="setc"><div class="sth">Screen</div>
+        <div class="sg2x">${field("Mode", `<select class="set-sel" id="smode"><option value="auto">Auto (follow phone)</option><option value="light" ${S.mode === "light" ? "selected" : ""}>Light</option><option value="dark" ${S.mode === "dark" ? "selected" : ""}>Dark</option></select>`)}
+        ${field("Text size", `<select class="set-sel" id="tsz"><option value="normal">Normal</option><option value="large" ${S.textSize === "large" ? "selected" : ""}>Large</option><option value="xl" ${S.textSize === "xl" ? "selected" : ""}>Extra large</option></select>`)}</div></div>
+      <div class="setc"><div class="sth">Colours for each tab</div>
+        <div class="sg2x">${field("Home", sel("home"))}${field("Lists", sel("shopping"))}${field("Reminders", sel("personal"))}${field("Expense Hub", sel("bills"))}${field("Insights", sel("expenses"))}</div></div>`,
+    feat: `<div class="setc"><div class="sth">🛒 Lists</div>
+        <div class="setr plain"><span class="si">🧭</span><span class="sm"><b>Shopping by aisle</b><small>Group items the way the shop is laid out</small></span><select class="set-sel sw" id="ais"><option value="0">Off</option><option value="1" ${S.aisles ? "selected" : ""}>On</option></select></div>
+        ${row("sList", "📝", "Manage lists", "Rename, logo, emoji, delete")}</div>
+      <div class="setc"><div class="sth">⏰ Reminders</div>
+        ${row("sRem", "🔔", "Alerts & notifications", LOCAL.pushOn ? "Notifications are on" : "Notifications are off on this phone")}</div>`,
+    money: `<div class="setc"><div class="sth">🧾 Expense Hub</div>
+        ${LOCAL.noBills ? "" : `${row("sLog", "📨", "Bill emails", "See what was read from your inbox")}${row("sCsv", "⬇︎", "Export bills", "Save every bill as a CSV file")}`}
+        ${row("sCsvE", "⬇︎", "Export expenses", "Save every expense as a CSV file")}</div>`,
+    phone: `<div class="setc"><div class="sth">🔄 Sync & sharing</div>
+        <div class="setr plain"><span class="si">${synced ? "🟢" : "⚪️"}</span><span class="sm"><b>${synced ? "Syncing" : "Not syncing"}</b><small>${st}</small></span></div>
+        ${row("sSync", "🔗", "Sync settings", "Google script, this phone is S or D, share link")}</div>
+      <div class="setc"><div class="sth">🔒 Security & data</div>
+        ${row("sLock", "🔐", "App lock", "Face ID / passcode when opening")}${row("sBk", "⬇︎", "Backup", "Copy everything as text")}${row("sRs", "⬆︎", "Restore", "Paste a backup")}</div>
+      <div class="setc"><div class="sth">ℹ︎ About</div>
+        ${row("sSplash", "✨", "Replay opening animation", "")}
+        <div class="setr plain"><span class="sm"><small>Home Base · Lists, Reminders, Expense Hub and Insights</small></span></div></div>`
+  };
+  host.innerHTML = seg + `<div class="sbody" id="sbody">${body[SSEG]}</div>`;
+  const q = s => host.querySelector(s), on = (s, ev, fn) => { const el = q(s); if (el) el[ev] = fn; };
+  host.querySelectorAll("[data-ss]").forEach(b => b.onclick = () => { SSEG = b.dataset.ss; try { localStorage.setItem("hb_sseg", SSEG); } catch(e){} renderSettingsPage(); });
   host.querySelectorAll("[data-theme]").forEach(s => s.onchange = () => { const t = s.dataset.theme; S.themes[t] = s.value; if (t === "home") S.themes.settings = s.value; save(); applyTheme(); });
-  q("#smode").onchange = e => { S.mode = e.target.value; save(); render(); };
-  q("#tsz").onchange = e => { S.textSize = e.target.value; save(); applyTextSize(); };
-  q("#ais").onchange = e => { S.aisles = e.target.value === "1"; save(); };
-  q("#sList").onclick = () => goTab("shopping", () => showSettings(null));
-  q("#sRem").onclick = showRemSettings;
-  if (q("#sLog")) q("#sLog").onclick = bbShowLog;
-  if (q("#sCsv")) q("#sCsv").onclick = () => bbExportCsv();
-  q("#sCsvE").onclick = () => { const k = [...new Set((S.exp || []).map(e => (e.date || "").slice(0,7)).filter(Boolean))].sort(); if (!k.length){ toast("No expenses yet"); return; } const d = insData(k); d.items = d.items.filter(i => i.src === "exp"); insExport(k, d, "home-base-expenses.csv"); };
-  q("#sSync").onclick = () => showSetup(false);
-  q("#sLock").onclick = showLockSettings;
-  q("#sBk").onclick = showBackup; q("#sRs").onclick = showRestore;
-  q("#sSplash").onclick = () => { try { sessionStorage.removeItem("hb_splash"); } catch(e){} location.reload(); };
+  on("#smode", "onchange", e => { S.mode = e.target.value; save(); render(); });
+  on("#tsz", "onchange", e => { S.textSize = e.target.value; save(); applyTextSize(); });
+  on("#ais", "onchange", e => { S.aisles = e.target.value === "1"; save(); });
+  on("#sList", "onclick", () => goTab("shopping", () => showSettings(null)));
+  on("#sRem", "onclick", showRemSettings);
+  on("#sLog", "onclick", bbShowLog);
+  on("#sCsv", "onclick", () => bbExportCsv());
+  on("#sCsvE", "onclick", () => { const k = [...new Set((S.exp || []).map(e => (e.date || "").slice(0,7)).filter(Boolean))].sort(); if (!k.length){ toast("No expenses yet"); return; } const d = insData(k); d.items = d.items.filter(i => i.src === "exp"); insExport(k, d, "home-base-expenses.csv"); });
+  on("#sSync", "onclick", () => showSetup(false));
+  on("#sLock", "onclick", showLockSettings);
+  on("#sBk", "onclick", showBackup); on("#sRs", "onclick", showRestore);
+  on("#sSplash", "onclick", () => { try { sessionStorage.removeItem("hb_splash"); } catch(e){} location.reload(); });
 }
 
 document.querySelectorAll("#tabs .tab").forEach(b => { const sv = b.querySelector("svg"); if (sv) sv.innerHTML = NAV_ICONS[b.dataset.tab] || ""; });
