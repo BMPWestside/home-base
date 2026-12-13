@@ -1250,6 +1250,8 @@ const NB_HOUSES = { "ef8c0254": "Srinath" };
 })();
 let SNAP = new Map();
 let pushTimer = null, busy = false, again = false;
+let guardShown = false;      // the big-delete question is shown once per opening; after that the sync dot says it's waiting
+let editGen = 0;            // goes up on every stamped house change, so an upload knows if more edits came in while it was sending
 let syncState = { status: LOCAL.url ? "idle" : "off", at: 0, err: "" };
 try { const raw = localStorage.getItem(LS_KEY); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch(e){}
 
@@ -1328,7 +1330,7 @@ function stamp(){
     else if (k.startsWith("c:") || k.startsWith("i:") || k.startsWith("t:") || k.startsWith("dt:") || k.startsWith("ex:") || k.startsWith("et:")){ S.del[id] = now; dh = true; }
   }
   SNAP = cur;
-  if (dh) LOCAL.dirtyH = true;
+  if (dh){ LOCAL.dirtyH = true; editGen++; }
   if (dw) LOCAL.dirtyW = true;
   if (dh || dw) saveLocal();
 }
@@ -1397,7 +1399,69 @@ function mergeWork(R){
   S.customers = mergeArr(S.customers, R.customers, S.cord, R.cord, cdel);
   S.cord = Math.max(S.cord || 0, R.cord || 0); S.cdel = cdel;
 }
-const houseData = () => clone({ tabs:{ shopping:S.tabs.shopping, personal:S.tabs.personal }, trackers:S.trackers, dates:S.dates || [], exp:S.exp || [], exTiles:S.exTiles || [], ord:S.ord || {}, del:S.del || {}, lastWedReset:S.lastWedReset || 0, atShop:S.atShop || null });
+const houseData = () => packLogos(clone({ tabs:{ shopping:S.tabs.shopping, personal:S.tabs.personal }, trackers:S.trackers, dates:S.dates || [], exp:S.exp || [], exTiles:S.exTiles || [], ord:S.ord || {}, del:S.del || {}, lastWedReset:S.lastWedReset || 0, atShop:S.atShop || null }));
+
+/* ---- pictures (list logos, shop tiles) travel in their own synced file, "logos" ----
+ * The lists file only carries a short name for each picture (lg), so every save and every check stays small.
+ * A sync script that doesn't know the "logos" file yet just gets the pictures inside the lists, as before. */
+const isBigLogo = v => typeof v === "string" && v.startsWith("data:") && v.length > 600;
+function logoHash(s){
+  let a = 0x811c9dc5, b = 0x9747b28c;
+  for (let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619) >>> 0; b = Math.imul(b ^ c, 2246822519) >>> 0; }
+  return "L" + a.toString(36) + b.toString(36) + s.length.toString(36);
+}
+const logoHolders = (d = S) => [...((d.tabs||{}).shopping||[]), ...((d.tabs||{}).personal||[]), ...(d.exTiles||[])];
+const logoDocOn = () => !!(LOCAL.url && LOCAL.house) && !(LOCAL.noLogoDoc && Date.now() - LOCAL.noLogoDoc < 864e5);   // old script: try again once a day
+function packLogos(d){
+  if (!logoDocOn()) { logoHolders(d).forEach(x => { delete x.lg; }); return d; }
+  logoHolders(d).forEach(x => {
+    if (isBigLogo(x.logo)){ x.lg = logoHash(x.logo); delete x.logo; }
+    else if (x.logo !== undefined) delete x.lg;            // a web address, or cleared: nothing to look up
+  });
+  return d;
+}
+function knownLogos(){ const m = {}; logoHolders().forEach(x => { if (isBigLogo(x.logo)) m[logoHash(x.logo)] = x.logo; }); return m; }
+/* after a merge: give back each picture we already have; returns the ones still to download */
+function unpackLogos(known){
+  const miss = new Set();
+  logoHolders().forEach(x => {
+    if (!x.lg) return;
+    if (x.logo){ delete x.lg; return; }
+    if (known[x.lg]){ x.logo = known[x.lg]; delete x.lg; } else miss.add(x.lg);
+  });
+  return miss;
+}
+let logoFetching = false;
+async function fetchLogos(){
+  if (logoFetching || !logoDocOn()) return;
+  logoFetching = true;
+  try {
+    const g = await api({ op:"get", doc:"logos", key:LOCAL.house });
+    if (!g.ok) return;
+    const m = (g.data && g.data.m) || {};
+    LOCAL.lVer = g.version || 0; LOCAL.lHave = Object.keys(m); saveLocal();
+    stamp();                                                    // keep any edit made meanwhile as a real change
+    let n = 0;
+    logoHolders().forEach(x => { if (x.lg && !x.logo && m[x.lg]){ x.logo = m[x.lg].d; delete x.lg; n++; } });
+    if (n) afterRemote("house"); else resnap();
+  } catch(e){} finally { logoFetching = false; }
+}
+async function pushLogos(){
+  const need = knownLogos(), keys = Object.keys(need);
+  const have = new Set(LOCAL.lHave || []);
+  if (keys.every(k => have.has(k))) return;                   // the server already has every picture we use
+  let base = LOCAL.lVer || 0, server = {};
+  for (let tries = 0; tries < 4; tries++){
+    const now = Date.now(), m = {};
+    for (const k in server) if (need[k] || now - (server[k].at || 0) < 30*864e5) m[k] = server[k];   // keep the other phone's recent pictures
+    keys.forEach(k => { m[k] = { d: need[k], at: (server[k] && server[k].at) || now }; });
+    const r = await apiPost({ op:"put", doc:"logos", key:LOCAL.house, base, data:{ m } });
+    if (r.ok){ LOCAL.lVer = r.version; LOCAL.lHave = Object.keys(m); delete LOCAL.noLogoDoc; saveLocal(); return; }
+    if (r.conflict){ base = r.version; server = (r.data && r.data.m) || {}; continue; }
+    if (/wrong key|unknown/i.test(r.error || "")){ LOCAL.noLogoDoc = Date.now(); saveLocal(); return; }   // script not updated yet: pictures go inside the lists
+    throw new Error(r.error || "refused");
+  }
+}
 const workData  = () => clone({ customers:S.customers, cord:S.cord || 0, cdel:S.cdel || {} });
 
 /* ---- talking to the Apps Script web app ---- */
@@ -1446,6 +1510,7 @@ async function pullDoc(doc){
 function applyRemote(doc, data, version){
   const verKey = doc === "work" ? "wVer" : "hVer", syncedKey = doc === "work" ? "syncedW" : "synced";
   stamp();                                                       // capture any local edits first
+  const known = knownLogos();
   if (data){
     if (doc === "house"){ if (!LOCAL[syncedKey]) adoptHouse(data); else mergeHouse(data); }
     else { if (!LOCAL[syncedKey] && (data.customers||[]).length) { S.customers = data.customers; S.cord = data.cord||0; S.cdel = data.cdel||{}; } else mergeWork(data); }
@@ -1455,21 +1520,40 @@ function applyRemote(doc, data, version){
   if (!LOCAL[syncedKey] && data){ if (doc === "house") LOCAL.dirtyH = false; else LOCAL.dirtyW = false; }
   LOCAL[syncedKey] = true;
   LOCAL[verKey] = version || 0;
+  const missing = doc === "house" ? unpackLogos(known) : new Set();
   saveLocal();
   cleanup();
   afterRemote(doc);
+  if (missing.size) fetchLogos();
 }
 async function pushDoc(doc){
   const verKey = doc === "work" ? "wVer" : "hVer", dirtyKey = doc === "work" ? "dirtyW" : "dirtyH";
+  if (doc === "house" && logoDocOn()) await pushLogos();       // pictures first, so the lists never point at a missing one
   for (let tries = 0; tries < 5; tries++){
-    const r = await apiPost({ op:"put", doc, key:keyFor(doc), base:LOCAL[verKey] || 0, data: doc === "work" ? workData() : houseData() });
-    if (r.ok){ LOCAL[verKey] = r.version; LOCAL[dirtyKey] = false; saveLocal(); return; }
+    const gen = editGen;                                        // edits after this point aren't in this upload
+    const force = doc === "house" && LOCAL.guardForce;
+    const r = await apiPost(Object.assign({ op:"put", doc, key:keyFor(doc), base:LOCAL[verKey] || 0, data: doc === "work" ? workData() : houseData() }, force ? { force:true } : {}));
+    if (force){ delete LOCAL.guardForce; saveLocal(); }
+    if (r.guard){ LOCAL.guardHold = { before:r.before, after:r.after }; saveLocal(); guardShown = true; showGuard(); throw new Error("Waiting for you to confirm a big delete"); }
+    if (r.ok){ LOCAL[verKey] = r.version; LOCAL[dirtyKey] = doc === "house" && editGen !== gen; saveLocal(); if (LOCAL[dirtyKey]) again = true; return; }
     if (r.conflict){ applyRemote(doc, r.data, r.version); LOCAL[dirtyKey] = true; continue; }
     throw new Error(r.error || "refused");
   }
+  throw new Error("Couldn't save yet, will retry");               // five clashes in a row: keep the changes and try again soon
+}
+/* The sync script holds back a save that would remove more than half of all lists and items, and asks here first. */
+function showGuard(){
+  const g = LOCAL.guardHold; if (!g || !menu) return;
+  const gone = Math.max(0, g.before - g.after);
+  menu.innerHTML = `<div class="mt">Remove ${gone} things from both phones?</div><div class="note">This change would remove ${gone} of ${g.before} lists and items from both phones. If you didn't mean to, keep them and this phone goes back to the shared copy.</div>
+    <div class="acts2"><button id="gKeep" style="background:var(--acc);color:var(--onacc)">Keep them</button><button id="gGo" class="danger">Remove them</button></div>`;
+  menu.querySelector("#gKeep").onclick = () => { delete LOCAL.guardHold; LOCAL.synced = false; LOCAL.dirtyH = false; saveLocal(); closeMenu(); syncNow(); toast("Kept — back to the shared copy"); };
+  menu.querySelector("#gGo").onclick = () => { delete LOCAL.guardHold; LOCAL.guardForce = true; LOCAL.dirtyH = true; saveLocal(); closeMenu(); syncNow(); };
+  openMenu();
 }
 async function syncNow(){
   if (!LOCAL.url || !LOCAL.house) return;
+  if (LOCAL.guardHold){ setSync("err", "Waiting for you to confirm a big delete"); if (!guardShown){ guardShown = true; showGuard(); } return; }   // nothing goes up until they choose
   if (busy){ again = true; return; }
   busy = true; setSync("busy");
   try {
@@ -1477,6 +1561,7 @@ async function syncNow(){
     if (!LOCAL.synced) await pullDoc("house");
     if (LOCAL.dirtyH) await pushDoc("house"); else await pullDoc("house");
     setSync("ok");
+    if (!wedChecked){ wedChecked = true; runWeeklyReset(); }   // only now do we know whether the other phone already reset this week
   } catch(e){ setSync("err", String(e && e.message || e)); }
   busy = false;
   if (again){ again = false; setTimeout(syncNow, 300); }
@@ -1506,19 +1591,23 @@ function lastWednesday(){
   d.setDate(d.getDate() - ((d.getDay() - 3 + 7) % 7));
   return d.getTime();
 }
+let wedChecked = false;      // with sync on, the weekly reset runs only after this session's first successful sync
 function weeklyReset(){
   if (!S.lastWedReset){ S.lastWedReset = Date.now(); save(); return 0; }
-  if (S.lastWedReset >= lastWednesday()) return 0;
+  const wed = lastWednesday();
+  if (S.lastWedReset >= wed) return 0;
   let n = 0;
-  ["shopping","personal"].forEach(t => (S.tabs[t]||[]).forEach(c => c.items.forEach(x => {
-    if (x.done && (x.bought||0) >= REGULAR_MIN){ x.done = false; x.counted = false; n++; }
+  ["shopping","personal"].forEach(t => (S.tabs[t]||[]).forEach(c => (c.items||[]).forEach(x => {
+    // a regular ticked before Wednesday comes back; one ticked (on either phone) since Wednesday stays bought
+    if (x.done && (x.bought||0) >= REGULAR_MIN && (x.u||0) < wed){ x.done = false; x.counted = false; n++; }
   })));
   S.lastWedReset = Date.now(); save();
   if (n) setTimeout(() => toast(`↻ ${n} regular item${n===1?"":"s"} back for Wednesday`), 600);
   return n;
 }
-weeklyReset();
-setInterval(() => { if (weeklyReset()){ if (S.tab!=="work") renderBands(); if (openId) renderSheet(); } }, 5*60*1000);
+function runWeeklyReset(){ if (weeklyReset()){ if (S.tab!=="work") renderBands(); if (openId) renderSheet(); } }
+if (!LOCAL.url) { wedChecked = true; runWeeklyReset(); }        // no sync: nothing to wait for
+setInterval(() => { if (wedChecked) runWeeklyReset(); }, 5*60*1000);
 
 /* ================= helpers ================= */
 const hex = h => [1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
@@ -2580,7 +2669,7 @@ function showSettings(listId, sub){
 
   if (sub === "icon" && c){
     menu.innerHTML = `<div class="mt">Emoji for ${esc(c.title)}</div><div class="emojis">${EMOJIS.map(e=>`<button class="${e===c.icon&&!c.logo?"on":""}" data-e="${e}">${e}</button>`).join("")}</div><button class="mb" id="back">‹ Back</button>`;
-    menu.querySelectorAll("[data-e]").forEach(b => b.onclick = () => { c.icon = b.dataset.e; delete c.logo; save(); refreshAll(); showSettings(c.id); });
+    menu.querySelectorAll("[data-e]").forEach(b => b.onclick = () => { c.icon = b.dataset.e; delete c.logo; delete c.lg; save(); refreshAll(); showSettings(c.id); });
     menu.querySelector("#back").onclick = () => showSettings(c.id);
     openMenu(); return;
   }
@@ -2632,7 +2721,7 @@ function showSettings(listId, sub){
       img.onerror = () => { const i2 = new Image(); i2.onload = () => done(url); i2.onerror = () => toast("Couldn't find an icon for " + d); i2.src = url; };
       img.src = url;
     };
-    const rm = menu.querySelector("#rmLogo"); if (rm) rm.onclick = () => { delete c.logo; save(); refreshAll(); showSettings(c.id); };
+    const rm = menu.querySelector("#rmLogo"); if (rm) rm.onclick = () => { delete c.logo; delete c.lg; save(); refreshAll(); showSettings(c.id); };
     menu.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
       const a = b.dataset.a;
       if (a==="delete") return showSettings(c.id, "delete");

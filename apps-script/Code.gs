@@ -39,11 +39,13 @@ function setupPage_() {
 }
 function doPost(e) { let p = {}; try { p = JSON.parse(e.postData.contents); } catch (err) {} return handle_(p); }
 
+/* How many lists and items a lists file holds (used by the big-delete safety net). */
+const count_ = d => ['shopping', 'personal'].reduce((n, t) => n + ((d && d.tabs && d.tabs[t]) || []).reduce((m, c) => m + 1 + ((c && c.items) || []).length, 0), 0);
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 function allowed_(doc, key) {
   if (!key) return false;
-  return doc === 'house' && key === houseKey_();
+  return (doc === 'house' || doc === 'logos') && key === houseKey_();   // 'logos': list pictures, kept apart so list saves stay small
 }
 
 function file_(doc) {
@@ -85,6 +87,14 @@ function handle_(p) {
     try {
       const v = ver();
       if (Number(p.base) !== v) return out_({ ok: false, conflict: true, version: v, data: read_(doc, v) });
+      if (!p.data || typeof p.data !== 'object' || (doc === 'house' && typeof p.data.tabs !== 'object')) return out_({ ok: false, error: 'bad data' });
+      if (doc === 'house') {     // safety net: a save that would remove more than half of all lists and items needs a yes on the phone
+        const cur = read_(doc, v), a = count_(cur), b = count_(p.data);
+        if (a >= 10 && b < a * 0.5) {
+          if (!p.force) return out_({ ok: false, guard: true, version: v, before: a, after: b });
+          try { backupBefore_(cur); } catch (e) {}
+        }
+      }
       file_(doc).setContent(JSON.stringify(p.data));
       props.setProperty('ver_' + doc, String(v + 1));
       return out_({ ok: true, version: v + 1 });
@@ -246,7 +256,7 @@ function checkDates_(data) {
 const REM_TZ = 'Australia/Sydney';
 const remNow_ = () => Utilities.formatDate(new Date(), REM_TZ, "yyyy-MM-dd'T'HH:mm");
 function remRead_(who) { const t = file_('rem_' + who).getBlob().getDataAsString(); return t ? JSON.parse(t) : null; }
-function remWrite_(who, d) { file_('rem_' + who).setContent(JSON.stringify(d)); }
+function remWrite_(who, d) { file_('rem_' + who).setContent(JSON.stringify(d)); PropertiesService.getScriptProperties().deleteProperty('rem_next_' + remWho_(who)); }   // look again next minute
 const remWho_ = w => (w === 'D' ? 'D' : 'S');
 
 function remSync_(p) {
@@ -299,36 +309,55 @@ function remWhen_(w) {
   return D[RL.dow(w)] + ' ' + (+w.slice(8, 10)) + ' ' + M[+w.slice(5, 7) - 1] + ' ' + t;
 }
 
+/* The every-minute check. Most minutes nothing is due, so it only looks at the saved "next check" times
+ * and stops (a few milliseconds). That keeps the script far inside Google's daily limit for timed runs,
+ * which used to be at risk with a full read of both reminder files every minute. */
 function checkReminders() {
-  const props = PropertiesService.getScriptProperties();
-  props.setProperty('rem_lastrun', remNow_());
-  const today = remNow_().slice(0, 10);
-  if (remNow_().slice(11) >= '08:00' && props.getProperty('daily_done') !== today) {    // gas bottle + important dates, once a day after 8am
-    props.setProperty('daily_done', today);
-    try { checkGasBottle(); } catch (e) { Logger.log('Daily: ' + e.message); }
-    try { checkBills_(); } catch (e) { Logger.log('Bills: ' + e.message); }
-  }
-  try { checkReminders__(props); props.deleteProperty('rem_lasterr'); }
-  catch (e) { props.setProperty('rem_lasterr', remNow_() + ' ' + e.message); throw e; }
+  const lock = LockService.getUserLock();
+  if (!lock.tryLock(1000)) return;                     // the previous check is still running: skip this minute (no double alerts)
+  let err = null;
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const now = remNow_(), today = now.slice(0, 10);
+    props.setProperty('rem_lastrun', now);
+    if (props.getProperty('backup_done') !== today) {   // daily backup, first check after midnight
+      props.setProperty('backup_done', today);
+      try { backupDaily_(); props.deleteProperty('backup_err'); } catch (e) { props.setProperty('backup_err', now + ' ' + e.message); }
+    }
+    if (now.slice(11) >= '08:00' && props.getProperty('daily_done') !== today) {    // gas bottle + important dates, once a day after 8am
+      props.setProperty('daily_done', today);
+      try { checkGasBottle(); } catch (e) { Logger.log('Daily: ' + e.message); }
+      try { checkBills_(); } catch (e) { Logger.log('Bills: ' + e.message); }
+    }
+    try { checkReminders__(props); props.deleteProperty('rem_lasterr'); }
+    catch (e) { props.setProperty('rem_lasterr', remNow_() + ' ' + e.message); err = e; }
+  } finally { lock.releaseLock(); }
+  if (err) throw err;
 }
 function checkReminders__(props) {
-  const url = ScriptApp.getService().getUrl();
+  let url = null; const U = () => url || (url = ScriptApp.getService().getUrl());
   ['S', 'D'].forEach(who => {
+    const now = remNow_(), hm = now.slice(11), nk = 'rem_next_' + who, next = props.getProperty(nk);
+    if (next && now < next) return;                    // nothing can be due for this person yet
     let d; try { d = remRead_(who); } catch (e) { return; }
-    if (!d || (!(d.items || []).length && !(d.routines || []).length && !(d.summary && d.summary.on))) return;
-    const now = remNow_(), hm = now.slice(11);
+    if (!d || (!(d.items || []).length && !(d.routines || []).length && !(d.summary && d.summary.on))) { props.setProperty(nk, RL.addMin(now, 30)); return; }
+    d.items = d.items || [];
     const q = d.quiet || {};
-    if (q.on && q.from && q.to && (q.from < q.to ? (hm >= q.from && hm < q.to) : (hm >= q.from || hm < q.to))) return;   // quiet hours: hold until they end
+    if (q.on && q.from && q.to && (q.from < q.to ? (hm >= q.from && hm < q.to) : (hm >= q.from || hm < q.to))) {   // quiet hours: hold until they end
+      const end = (hm < q.to ? now.slice(0, 10) : RL.addMin(now.slice(0, 10) + 'T00:00', 1440).slice(0, 10)) + 'T' + q.to;
+      props.setProperty(nk, end < RL.addMin(now, 30) ? end : RL.addMin(now, 30));
+      return;
+    }
     const sent = JSON.parse(props.getProperty('remsent_' + who) || '{}'), keep = {};
     d.items.forEach(it => {
       if (it.done) return;
       const st = sent[it.id] || {}, when = it.snooze || it.due;
       if (it.early > 0 && !it.snooze) {
         const ea = RL.addMin(it.due, -it.early);
-        if (now >= ea && now < it.due && st.e !== it.due && remOk_(st, remPush_(d, it, 'early', url, who))) st.e = it.due;
+        if (now >= ea && now < it.due && st.e !== it.due && remOk_(st, remPush_(d, it, 'early', U(), who))) st.e = it.due;
       }
-      if (now >= when && st.m !== when) { if (remOk_(st, remPush_(d, it, 'due', url, who))) { st.m = when; st.n = RL.addMin(now, 15); st.c = 0; } }
-      else if (it.nag && st.m === when && st.n && now >= st.n && (st.c || 0) < 12) { remPush_(d, it, 'nag', url, who); st.n = RL.addMin(now, 15); st.c = (st.c || 0) + 1; }
+      if (now >= when && st.m !== when) { if (remOk_(st, remPush_(d, it, 'due', U(), who))) { st.m = when; st.n = RL.addMin(now, 15); st.c = 0; } }
+      else if (it.nag && st.m === when && st.n && now >= st.n && (st.c || 0) < 12) { remPush_(d, it, 'nag', U(), who); st.n = RL.addMin(now, 15); st.c = (st.c || 0) + 1; }
       keep[it.id] = st;
     });
     const today = now.slice(0, 10);
@@ -338,7 +367,7 @@ function checkReminders__(props) {
       const done = (d.rdone && d.rdone[r.id] && d.rdone[r.id].date === today) ? d.rdone[r.id].steps || [] : [];
       const left = r.steps.filter(s => done.indexOf(s.id) < 0);
       const k = 'rt_' + r.id, prev = sent[k] || {};
-      if (left.length && now >= today + 'T' + r.time && prev.d !== today && remOk_(prev, remPushRoutine_(d, r, left, url, who))) prev.d = today;
+      if (left.length && now >= today + 'T' + r.time && prev.d !== today && remOk_(prev, remPushRoutine_(d, r, left, U(), who))) prev.d = today;
       keep[k] = prev;
     });
     props.setProperty('remsent_' + who, JSON.stringify(keep));
@@ -348,8 +377,71 @@ function checkReminders__(props) {
       const msg = remSummary_(d, now);
       if (msg) remSend_(who, { title: '☀️ Today', message: msg, tag: 'summary', badge: remBadge_(d) }, 'Summary', d);
     }
+    props.setProperty(nk, remNextAt_(d, keep, props, who, now));
   });
 }
+/* The earliest minute anything could go out for this person: an early warning, a due time, a nag, a routine or the
+ * morning summary. Checked again at least every 30 minutes, and straight away whenever their reminders change. */
+function remNextAt_(d, sent, props, who, now) {
+  let next = RL.addMin(now, 30);
+  const at = t => { if (t && t < next) next = t; };
+  const today = now.slice(0, 10);
+  (d.items || []).forEach(it => {
+    if (it.done) return;
+    const st = sent[it.id] || {}, when = it.snooze || it.due;
+    if (it.early > 0 && !it.snooze && st.e !== it.due && now < it.due) at(RL.addMin(it.due, -it.early));
+    if (st.m !== when) at(when);
+    else if (it.nag && st.n && (st.c || 0) < 12) at(st.n);
+  });
+  (d.routines || []).forEach(r => {
+    if (!r.alert || !r.time || !(r.steps || []).length) return;
+    if (r.days && r.days.length && r.days.indexOf(RL.dow(today + 'T00:00')) < 0) return;
+    const done = (d.rdone && d.rdone[r.id] && d.rdone[r.id].date === today) ? d.rdone[r.id].steps || [] : [];
+    if (!r.steps.some(s => done.indexOf(s.id) < 0)) return;
+    if ((sent['rt_' + r.id] || {}).d !== today) at(today + 'T' + r.time);
+  });
+  const sm = d.summary;
+  if (sm && sm.on && props.getProperty('remsum_' + who) !== today) at(today + 'T' + (sm.time || '07:00'));
+  return next;
+}
+
+/* ---------- Daily backup: a dated copy of each Home Base file in the Drive folder "Home Base backups" ----------
+ * Runs once a day (the first check after midnight). Keeps the newest 30 copies of each file.
+ * To restore: open the copy in Drive, copy all the text, then in Home Base go to ⚙︎ → Restore and paste it.
+ */
+const BACKUP_KEEP = 30;
+function backupFolder_() {
+  const props = PropertiesService.getScriptProperties(), fid = props.getProperty('backup_folder');
+  if (fid) { try { const f = DriveApp.getFolderById(fid); if (!f.isTrashed()) return f; } catch (e) {} }
+  const it = DriveApp.getFoldersByName('Home Base backups');
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder('Home Base backups');
+  props.setProperty('backup_folder', folder.getId());
+  return folder;
+}
+function backupDaily_() {
+  const props = PropertiesService.getScriptProperties();
+  const day = Utilities.formatDate(new Date(), REM_TZ, 'yyyy-MM-dd');
+  const folder = backupFolder_();
+  ['house', 'logos', 'rem_S', 'rem_D'].forEach(doc => {
+    const id = props.getProperty('file_' + doc); if (!id) return;
+    let txt = ''; try { txt = DriveApp.getFileById(id).getBlob().getDataAsString(); } catch (e) { return; }
+    if (txt) folder.createFile('homebase-' + doc + '-' + day + '.json', txt, MimeType.PLAIN_TEXT);
+  });
+  const files = [], it = folder.getFiles(); while (it.hasNext()) files.push(it.next());
+  files.sort((a, b) => b.getDateCreated() - a.getDateCreated());
+  const count = {};
+  files.forEach(f => {
+    const kind = f.getName().replace(/-\d{4}-\d{2}-\d{2}\.json$/, '');
+    count[kind] = (count[kind] || 0) + 1;
+    if (count[kind] > BACKUP_KEEP) f.setTrashed(true);
+  });
+}
+/* A copy of the lists just before a big delete that someone confirmed on their phone. */
+function backupBefore_(cur) {
+  backupFolder_().createFile('homebase-house-before-big-delete-' + Utilities.formatDate(new Date(), REM_TZ, "yyyy-MM-dd'T'HHmm") + '.json', JSON.stringify(cur), MimeType.PLAIN_TEXT);
+}
+/** Run this from the editor to make a backup straight away (and to see the "Home Base backups" folder appear). */
+function backupNow() { backupDaily_(); Logger.log('Backup saved to the "Home Base backups" folder in your Drive.'); }
 
 function remPush_(d, it, kind, url, who) {
   const title = d.hide ? 'Reminder' : '⏰ ' + it.title;
