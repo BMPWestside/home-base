@@ -683,6 +683,30 @@
   body.expenses #ins > div:last-child > .insflex{flex:none;max-height:330px;min-height:0;overflow-y:auto}
   .exbody .extiles{grid-template-columns:repeat(5,1fr)}
 
+  /* Insights summary: three tappable figures above Stats; only the Stats body scrolls */
+  .inssum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 14px 8px;flex:none}
+  .inst{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0;padding:7px 9px 8px;border-radius:16px;text-align:left;color:var(--ink);position:relative}
+  .inst > *{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .inst .inslab{font-size:9.5px !important;margin:0 !important;letter-spacing:.6px !important;padding-right:8px}
+  .inst b{font-size:18px;font-weight:900;line-height:1.2}
+  .inst b.instc{font-size:14.5px;line-height:1.45;display:flex;align-items:center;gap:5px}
+  .inst b.instc i{width:8px;height:8px;border-radius:50%;flex:none}
+  .inst small{font-size:10.5px;font-weight:700;color:var(--soft)}
+  .inst::after{content:"›";position:absolute;top:4px;right:8px;font-size:14px;font-weight:800;color:var(--soft);opacity:.7}
+  .inst[disabled]::after{content:""}
+  .inst[disabled]{opacity:.7}
+  .inst:active:not([disabled]){transform:scale(.97)}
+  .inst .up,.insrow .up{color:var(--bad);font-weight:800}.inst .dn,.insrow .dn{color:var(--good);font-weight:800}
+  .insrows{max-height:58vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:0 8px 2px}
+  .insgh{display:flex;justify-content:space-between;align-items:baseline;padding:10px 4px 6px;font-size:11.5px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:var(--soft)}
+  .insgh b{color:var(--ink);font-size:13px;letter-spacing:0}
+  .insnone{padding:2px 4px 8px;font-size:13px;color:var(--soft)}
+  .insrow{padding:8px 10px;margin-bottom:5px}
+  .insrow .exic{width:34px;height:34px;font-size:17px;border-radius:10px}
+  .insrow .mid b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .insrow em{font-style:normal}
+  body.expenses #ins .inssum + #insBody .insrng{margin-top:0}
+
   .hwel{flex-direction:column;align-items:stretch;gap:8px}
   .hw1,.hw2{display:flex;align-items:center;justify-content:space-between;gap:10px}
   .hw1 b{font-size:20px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -4735,9 +4759,85 @@ function insChart(keys, per){
     return `<rect x="${x}" y="${yb}" width="${bw}" height="${Math.max(0, H - 22 - yb)}" rx="3" fill="${INS_BILL}"/><rect x="${x}" y="${ye}" width="${bw}" height="${Math.max(0, yb - ye)}" rx="3" fill="${INS_EXP}"/>
       <text x="${x + bw / 2}" y="${H - 7}" text-anchor="middle" font-size="9" fill="var(--soft)">${MONS[+k.slice(5) - 1][0]}</text>`; }).join("")}</svg>`;
 }
+/* ---- Insights summary: this month so far vs same days last month, biggest category change, bills still due (each opens its entries) ---- */
+function insRange(){
+  const t = isoToday(), ym = t.slice(0, 7), d = +t.slice(8), pym = exShift(ym, -1);
+  const pdays = new Date(+pym.slice(0, 4), +pym.slice(5, 7), 0).getDate(), pd = Math.min(d, pdays);
+  return { a:[ym + "-01", t], b:[pym + "-01", pym + "-" + String(pd).padStart(2, "0")], d, pd, ym, pym };
+}
+const insRangeLabel = (r, cur) => { const ym = cur ? r.ym : r.pym, n = cur ? r.d : r.pd; return MONS[+ym.slice(5) - 1].slice(0, 3) + " 1" + (n > 1 ? "–" + n : ""); };
+function insItemsIn(from, to){
+  const out = [], inR = s => s && s >= from && s <= to;
+  const bills = (typeof bbSpend === "function" && !LOCAL.noBills) ? bbSpend() : [];
+  bills.forEach(b => { const dt = b.dueDate || b.issueDate || b.paidDate; if (!inR(dt)) return; const p = bbProv(b.provider);
+    out.push({ src:"bill", id:b.id, date:dt, amt:+b.amount || 0, cat:p.category || b.category || "Other", name:p.name, status:b.status }); });
+  (S.exp || []).forEach(e => { if (!inR(e.date)) return; out.push({ src:"exp", id:e.id, date:e.date, amt:+e.amt || 0, cat:e.cat || "Other", name:e.note || e.cat, who:e.who || "", pay:e.pay || "" }); });
+  return out.sort((x, y) => x.date < y.date ? 1 : x.date > y.date ? -1 : y.amt - x.amt);
+}
+const insSum = a => a.reduce((s, i) => s + i.amt, 0);
+function insSummaryData(){
+  const r = insRange(), now = insItemsIn(r.a[0], r.a[1]), was = insItemsIn(r.b[0], r.b[1]);
+  const tn = insSum(now), tw = insSum(was);
+  const cats = {}; now.forEach(i => { cats[i.cat] = cats[i.cat] || { n:0, w:0 }; cats[i.cat].n += i.amt; }); was.forEach(i => { cats[i.cat] = cats[i.cat] || { n:0, w:0 }; cats[i.cat].w += i.amt; });
+  const changes = Object.entries(cats).map(([c, v]) => ({ cat:c, n:v.n, w:v.w, diff:v.n - v.w })).filter(x => Math.abs(x.diff) >= 0.005).sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff));
+  const billsOn = typeof bbUnpaid === "function" && !LOCAL.noBills && typeof bbOn === "function" && bbOn();
+  const due = billsOn ? bbUnpaid().filter(b => b.amount > 0).sort((x, y) => (x.dueDate || "9") < (y.dueDate || "9") ? -1 : 1) : null;
+  return { r, now, was, tn, tw, changes, due };
+}
+function insSummaryHTML(){
+  const s = insSummaryData(), diff = s.tn - s.tw, pct = s.tw > 0 ? Math.round(diff / s.tw * 100) : null, ch = s.changes[0];
+  const arrow = v => v > 0 ? "▲" : "▼", pm = MONS[+s.r.pym.slice(5) - 1];
+  const t1 = `<button class="exc inst" data-sum="spend"><span class="inslab">${esc(insRangeLabel(s.r, true))}</span><b>${money0(s.tn)}</b>
+    <small>${s.tw > 0 ? `<span class="${diff > 0 ? "up" : "dn"}">${arrow(diff)} ${Math.abs(pct)}%</span> vs ${pm}` : (s.tn ? `nothing in ${pm}` : "no spend yet")}</small></button>`;
+  const t2 = `<button class="exc inst" data-sum="cat"${ch ? "" : " disabled"}><span class="inslab">Biggest change</span><b class="instc">${ch ? `<i style="background:${insCatCol(ch.cat)}"></i>${esc(ch.cat)}` : "—"}</b>
+    <small>${ch ? `<span class="${ch.diff > 0 ? "up" : "dn"}">${arrow(ch.diff)} ${money0(Math.abs(ch.diff))}</span> vs ${pm}` : "no change yet"}</small></button>`;
+  const dueSum = s.due ? insSum(s.due.map(b => ({ amt:+b.amount || 0 }))) : 0, late = s.due ? s.due.filter(b => b.dueDate && daysTo(b.dueDate) < 0).length : 0;
+  const nx = s.due && s.due.find(b => b.dueDate && daysTo(b.dueDate) >= 0);
+  const t3 = `<button class="exc inst" data-sum="due"${s.due && s.due.length ? "" : " disabled"}><span class="inslab">Bills still due</span><b>${s.due ? money0(dueSum) : "—"}</b>
+    <small>${!s.due ? "bills are off" : !s.due.length ? "all paid" : late ? `<span class="up">${late} overdue</span> · ${s.due.length} bill${s.due.length === 1 ? "" : "s"}` : `${s.due.length} bill${s.due.length === 1 ? "" : "s"}${nx ? " · next " + esc(fmtShort(nx.dueDate)) : ""}`}</small></button>`;
+  return `<div class="inssum">${t1}${t2}${t3}</div>`;
+}
+function insRow(i){
+  if (i.src === "bill"){ const b = BB.bills.find(x => x.id === i.id), p = b ? bbProv(b.provider) : { name:i.name, colour:"#8A94AD" };
+    const st = i.status === "paid" ? "paid" : (i.date && daysTo(i.date) < 0 ? "overdue" : "due");
+    return `<button class="brow insrow" data-bill="${esc(i.id)}">${bbAv(p, "sm")}<span class="mid"><b>${esc(i.name)}</b><span>Bill · ${esc(i.cat)} · ${esc(fmtShort(i.date))}${st !== "paid" ? ` · <em class="${st === "overdue" ? "up" : ""}">${st}</em>` : ""}</span></span><span class="r">${money(i.amt)}</span></button>`; }
+  const c = exCat(i.cat);
+  return `<button class="brow insrow" data-exp="${esc(i.id)}"><span class="exic" style="background:${c[2]}33;border-color:${c[2]}88">${c[1]}</span><span class="mid"><b>${esc(i.name)}</b><span>${esc(i.cat)} · ${esc(fmtShort(i.date))}${i.who ? " · " + esc(i.who) : ""}</span></span><span class="r">${money(i.amt)}</span></button>`;
+}
+function insGroup(title, items){
+  return `<div class="insgh"><span>${esc(title)}</span><b>${money(insSum(items))}</b></div>` + (items.length ? items.map(insRow).join("") : `<div class="insnone">Nothing in these days.</div>`);
+}
+function insOpenSum(kind, cat){
+  const s = insSummaryData(), ln = insRangeLabel(s.r, true), lw = insRangeLabel(s.r, false);
+  let html = "";
+  if (kind === "spend"){
+    const diff = s.tn - s.tw;
+    html = `<div class="mt">Spending · ${esc(ln)} vs ${esc(lw)}</div><div class="note">${s.tw > 0 ? `${money(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than the same ${s.r.pd} day${s.r.pd === 1 ? "" : "s"} last month.` : "Nothing was spent in the same days last month."} Bills and expenses, by date.</div>
+      <div class="insrows">${insGroup("This month · " + ln, s.now)}${insGroup("Last month · " + lw, s.was)}</div>`;
+  } else if (kind === "cat"){
+    const c = s.changes.find(x => x.cat === cat) || s.changes[0]; if (!c) return;
+    const others = s.changes.filter(x => x.cat !== c.cat).slice(0, 6);
+    html = `<div class="mt">${esc(c.cat)} · ${c.diff > 0 ? "up" : "down"} ${money(Math.abs(c.diff))}</div><div class="note">${money(c.n)} in ${esc(ln)}, ${money(c.w)} in ${esc(lw)}.</div>
+      <div class="insrows">${insGroup("This month · " + ln, s.now.filter(i => i.cat === c.cat))}${insGroup("Last month · " + lw, s.was.filter(i => i.cat === c.cat))}
+      ${others.length ? `<div class="insgh"><span>Other changes</span></div>${others.map(o => `<button class="brow insrow" data-cat="${esc(o.cat)}"><span class="exic" style="background:${insCatCol(o.cat)}33;border-color:${insCatCol(o.cat)}88">${exCat(o.cat)[0] === o.cat ? exCat(o.cat)[1] : "🧾"}</span><span class="mid"><b>${esc(o.cat)}</b><span>${money0(o.w)} → ${money0(o.n)}</span></span><span class="r ${o.diff > 0 ? "up" : "dn"}">${o.diff > 0 ? "+" : "−"}${money0(Math.abs(o.diff))}</span></button>`).join("")}` : ""}</div>`;
+  } else {
+    const due = s.due || []; if (!due.length) return;
+    const late = due.filter(b => b.dueDate && daysTo(b.dueDate) < 0), soon = due.filter(b => !b.dueDate || daysTo(b.dueDate) >= 0);
+    const it = b => ({ src:"bill", id:b.id, date:b.dueDate || b.issueDate || isoToday(), amt:+b.amount || 0, cat:bbProv(b.provider).category || "Other", name:bbProv(b.provider).name, status:b.status });
+    html = `<div class="mt">Bills still due · ${money(insSum(due.map(it)))}</div><div class="note">Every unpaid bill, soonest first.${due.some(b => b.autopay) ? " Autopay bills are included." : ""}</div>
+      <div class="insrows">${late.length ? insGroup("Overdue", late.map(it)) : ""}${soon.length ? insGroup(late.length ? "Coming up" : "Due", soon.map(it)) : ""}</div>`;
+  }
+  menu.innerHTML = html + `<button class="sdone" id="cx">Close</button>`;
+  menu.querySelectorAll("[data-exp]").forEach(x => x.onclick = () => openExpense(x.dataset.exp));
+  menu.querySelectorAll("[data-bill]").forEach(x => x.onclick = () => bbOpenBill(x.dataset.bill));
+  menu.querySelectorAll("[data-cat]").forEach(x => x.onclick = () => insOpenSum("cat", x.dataset.cat));
+  menu.querySelector("#cx").onclick = closeMenu;
+  openMenu();
+}
 function renderInsights(){
   const host = document.getElementById("ins"); if (!host) return;
-  host.innerHTML = `<div class="hubseg"><button data-i="stats" class="${INS === "stats" ? "on" : ""}">📊 Stats</button><button data-i="reports" class="${INS === "reports" ? "on" : ""}">📑 Reports</button></div><div id="insBody"></div>`;
+  host.innerHTML = `<div class="hubseg"><button data-i="stats" class="${INS === "stats" ? "on" : ""}">📊 Stats</button><button data-i="reports" class="${INS === "reports" ? "on" : ""}">📑 Reports</button></div>${INS === "stats" ? insSummaryHTML() : ""}<div id="insBody"></div>`;
+  host.querySelectorAll("[data-sum]").forEach(b => b.onclick = () => insOpenSum(b.dataset.sum));
   host.querySelectorAll("[data-i]").forEach(b => b.onclick = () => { INS = b.dataset.i; try { localStorage.setItem("hb_ins", INS); } catch(e){} renderInsights(); });
   const body = host.querySelector("#insBody");
   if (INS === "stats") insStats(body); else insReports(body);
