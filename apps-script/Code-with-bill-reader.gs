@@ -1136,6 +1136,8 @@ function parseBillText(text, emailDateIso) {
     ])) || emailDateIso || '';
     var re = /invoice\s*(?:no\.?|number|#)?\s*[:#]?\s*(\d{5,})/gi, mm;
     while ((mm = re.exec(t))) r.receiptInvoices.push(mm[1]);
+    r.payee = receiptPayee(t);
+    r.via = /paypal/i.test(t) ? 'PayPal' : '';
     return r;
   }
 
@@ -1220,6 +1222,20 @@ function parseBillText(text, emailDateIso) {
   return r;
 }
 
+/** Who a payment receipt says the money went to, e.g. "Receipt for Your Payment to Google Payments" → "Google Payments". */
+function receiptPayee(text) {
+  var t = String(text || '');
+  var raw = firstMatch_(t, [
+    /receipt for (?:your )?payment to[ \t]+([^\n<(|]{2,80})/i,
+    /you (?:sent|made|paid) (?:a )?(?:payment|\$|aud)[^\n]{0,40}?\bto[ \t]+([^\n<(|]{2,80})/i,
+    /(?:paid to|payment to|merchant|payee|seller)[ \t]*:[ \t]*([^\n<(|]{2,80})/i
+  ]);
+  var name = raw.replace(/\s+(?:on|for|at|via|using|with|from)\s.*$/i, '')
+    .replace(/\s+(?:AUD|USD|NZD)\b.*$/i, '').replace(/[\s.,:;!\-]+$/, '').replace(/\s+/g, ' ').trim();
+  if (!name || name.length > 60 || /^\$|^\d|@|^(?:you|your|the|a|an|this)$/i.test(name)) return '';
+  return name;
+}
+
 /** Bills that look like the same bill (same provider + invoice, or same amount + due date). */
 function isDuplicateBill(newBill, bills) {
   for (var i = 0; i < bills.length; i++) {
@@ -1270,7 +1286,7 @@ if (typeof module !== 'undefined') {
   module.exports = { parseBillText: parseBillText, parseDateStr: parseDateStr, matchProvider: matchProvider,
     parseForwarded: parseForwarded, isDuplicateBill: isDuplicateBill, priceRise: priceRise,
     missingBills: missingBills, DEFAULT_PROVIDERS: DEFAULT_PROVIDERS,
-    senderInfo: senderInfo, guessCategory: guessCategory, makeProvider: makeProvider };
+    senderInfo: senderInfo, guessCategory: guessCategory, makeProvider: makeProvider, receiptPayee: receiptPayee };
 }
 
 function scanBills_(days, quiet) {
@@ -1306,6 +1322,7 @@ function scanBills_(days, quiet) {
       start += 100;
     } while (threads.length === 100);
     if (days >= CONFIG.BACKFILL_DAYS) PropertiesService.getScriptProperties().deleteProperty('BACKFILL_LEFT');
+    try { relinkOldReceipts_(); } catch (e) { Logger.log('Old receipts: ' + e.message); }
   } finally { lock.releaseLock(); }
 
   if (!quiet) {
@@ -1382,12 +1399,8 @@ function handleDoc_(text, emailDate, providers, base) {
     p = addNewProvider_(base.sender, text);
     newProvider = !!p;
   }
+  if (info.kind === 'receipt') return receiptToBill_(info, p, text, base);
   base = merge_(base, {}); delete base.sender;
-
-  if (info.kind === 'receipt') {
-    var matched = applyPayment_(p ? p.id : '', info.amount, info.receiptInvoices, info.paidDate, base.messageId);
-    return { result: 'receipt ' + money_(info.amount) + (matched ? ' → paid ' + matched : ' (no bill yet)') };
-  }
 
   var bill = merge_(base, {
     provider: p ? p.id : 'unknown', category: p ? p.category : 'Other',
@@ -1397,6 +1410,14 @@ function handleDoc_(text, emailDate, providers, base) {
   });
 
   var all = readTable_('Bills');
+  var early = receiptBillFor_(bill, all);
+  if (early) {
+    var fill = {};
+    ['dueDate', 'issueDate', 'period', 'invoiceNo', 'accountNo', 'billerCode', 'bpayRef', 'fileUrl', 'emailUrl'].forEach(function (k) { if (bill[k]) fill[k] = bill[k]; });
+    fill.source = 'email';
+    updateRow_('Bills', early.id, fill);
+    return { result: 'paid ' + bill.provider + ' ' + money_(bill.amount) + ' (receipt came first)' };
+  }
   var dup = isDuplicateBill(bill, all);
   if (dup) return { result: 'duplicate of ' + dup.id };
 
@@ -1449,13 +1470,128 @@ function emailDateOf_(id) {
 }
 
 function applyPayment_(providerId, amount, invoices, date, messageId) {
-  var bills = readTable_('Bills').filter(function (b) { return b.status === 'due' || b.status === 'review'; });
-  var hit = bills.filter(function (b) { return b.invoiceNo && invoices.indexOf(String(b.invoiceNo)) >= 0; })[0] ||
-    bills.filter(function (b) { return b.provider === providerId && Math.abs(Number(b.amount) - amount) < 0.005; })
-      .sort(function (a, b) { return a.dueDate < b.dueDate ? -1 : 1; })[0];
+  var hit = openBillFor_([providerId], amount, invoices);
   if (hit) updateRow_('Bills', hit.id, { status: 'paid', paidDate: date });
   appendRow_('Payments', { date: date, provider: providerId, amount: amount, invoiceNo: invoices[0] || '', billId: hit ? hit.id : '', messageId: messageId });
   return hit ? hit.id : '';
+}
+
+/** An unpaid bill this payment pays: same invoice number, or same provider and amount (oldest first). */
+function openBillFor_(providerIds, amount, invoices) {
+  var bills = readTable_('Bills').filter(function (b) { return b.status === 'due' || b.status === 'review'; });
+  return bills.filter(function (b) { return b.invoiceNo && invoices.indexOf(String(b.invoiceNo)) >= 0; })[0] ||
+    bills.filter(function (b) { return b.provider && providerIds.indexOf(b.provider) >= 0 && Math.abs(Number(b.amount) - amount) < 0.005; })
+      .sort(function (a, b) { return a.dueDate < b.dueDate ? -1 : 1; })[0];
+}
+
+/** A bill already marked paid for this same payment (paid by hand, autopay, or another receipt for it). */
+function paidBillFor_(providerIds, amount, invoices, date) {
+  var paid = readTable_('Bills').filter(function (b) { return b.status === 'paid' && Math.abs(Number(b.amount) - amount) < 0.005; });
+  var when = function (b) { return b.paidDate || b.dueDate || b.issueDate; };
+  return paid.filter(function (b) { return b.invoiceNo && invoices.indexOf(String(b.invoiceNo)) >= 0; })[0] ||
+    paid.filter(function (b) { return b.provider && providerIds.indexOf(b.provider) >= 0 && nearDate_(when(b), date); })[0] ||
+    paid.filter(function (b) { return when(b) && Math.abs(daysBetween_(when(b), date)) <= 2; })[0];
+}
+
+/** The paid bill an earlier receipt made, when the bill itself turns up later. */
+function receiptBillFor_(bill, all) {
+  return all.filter(function (b) {
+    if (b.source !== 'receipt' || b.status !== 'paid' || b.provider !== bill.provider) return false;
+    if (bill.invoiceNo && b.invoiceNo) return String(b.invoiceNo) === String(bill.invoiceNo);
+    return Math.abs(Number(b.amount) - Number(bill.amount)) < 0.005 &&
+      (nearDate_(b.paidDate, bill.issueDate) || nearDate_(b.paidDate, bill.dueDate));
+  })[0];
+}
+
+/** A provider for the business a receipt was paid to: an existing one by name, else a new one with that name. */
+function payeeProvider_(name, text) {
+  if (!name) return null;
+  var key = name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  var all = readTable_('Providers');
+  var hit = matchProvider(name, getProviders_()) ||
+    all.filter(function (x) { return String(x.name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() === key; })[0];
+  if (hit) return hit;
+  var id = key.replace(/ /g, '-'), hash = 0;
+  for (var i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  if (all.some(function (x) { return x.id === id; })) id += '-' + (hash % 1000);
+  var words = name.split(/\s+/).filter(Boolean);
+  var np = {
+    id: id, name: name, category: guessCategory(name + ' ' + String(text || '').slice(0, 3000)),
+    match: key.replace(/ /g, ' ?'), colour: NEW_COLOURS[hash % NEW_COLOURS.length], cycle: 0, payUrl: '',
+    short: (words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase(), domain: '', active: 'true', logo: ''
+  };
+  appendRow_('Providers', np);
+  delete _cache['Providers'];
+  return np;
+}
+
+/**
+ * A payment receipt. If it pays a bill already saved, that bill is marked paid (as before).
+ * If not, the receipt itself is saved as a paid bill: who it was paid to, the amount and the date.
+ */
+function receiptToBill_(info, p, text, base) {
+  var amount = Number(info.amount) || 0, inv = info.receiptInvoices, date = info.paidDate;
+  var payee = info.payee ? payeeProvider_(info.payee, text) : null;
+  var ids = [p && p.id, payee && payee.id].filter(Boolean);
+  var res = 'receipt ' + money_(amount);
+  var billId = '';
+  var open = amount > 0 || inv.length ? openBillFor_(ids, amount, inv) : null;
+  if (open) {
+    updateRow_('Bills', open.id, { status: 'paid', paidDate: date });
+    billId = open.id; res += ' → paid ' + open.id;
+  } else if (!(amount > 0)) {
+    res += ' (amount not read)';
+  } else {
+    var same = paidBillFor_(ids, amount, inv, date);
+    if (same) { billId = same.id; res += ' → already paid ' + same.id; }
+    else {
+      var prov = payee || p || addNewProvider_(base.sender, text);
+      var b = saveBill_({
+        provider: prov ? prov.id : 'unknown', category: prov ? prov.category : 'Other', amount: amount,
+        dueDate: date, issueDate: date, invoiceNo: inv[0] || '', status: 'paid', paidDate: date,
+        fileUrl: base.fileUrl || '', emailUrl: base.emailUrl || '', messageId: base.messageId, source: 'receipt',
+        notes: info.via ? 'Paid through ' + info.via : '', reason: '', flags: '', autopay: ''
+      });
+      billId = b.id; res += ' → paid bill added: ' + (prov ? prov.name : 'Unknown');
+    }
+  }
+  appendRow_('Payments', { date: date, provider: (p && p.id) || (payee && payee.id) || '', amount: amount, invoiceNo: inv[0] || '', billId: billId, messageId: base.messageId });
+  return { result: res };
+}
+
+/**
+ * Runs once after this update: receipts read earlier that found no bill ("no bill yet")
+ * are read again, so each one becomes a paid bill (or is linked to the bill it paid).
+ */
+function relinkOldReceipts_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('bb_receipts_v1')) return;
+  var sh = sheet_('Payments');
+  if (sh && sh.getLastRow() > 1) {
+    var v = sh.getDataRange().getValues(), h = v[0];
+    var cBill = h.indexOf('billId'), cMsg = h.indexOf('messageId');
+    var subj = {};
+    readTable_('Log').forEach(function (r) { subj[r.messageId] = r.subject; });
+    for (var r = 1; r < v.length; r++) {
+      if (String(v[r][cBill] || '') || !(Number(v[r][h.indexOf('amount')]) > 0)) continue;
+      var msgId = String(v[r][cMsg] || ''), text = String(subj[msgId] || ''), sender = '';
+      try { var m = GmailApp.getMessageById(msgId); var body = m.getPlainBody() || stripHtml_(m.getBody()); var fw = parseForwarded(body);
+        text = [m.getFrom(), m.getSubject(), fw.from, fw.subject, body].join('\n'); sender = fw.from || m.getFrom(); } catch (e) {}
+      var info = {
+        amount: Number(v[r][h.indexOf('amount')]), paidDate: String(v[r][h.indexOf('date')] instanceof Date ? iso_(v[r][h.indexOf('date')]) : v[r][h.indexOf('date')]),
+        receiptInvoices: String(v[r][h.indexOf('invoiceNo')] || '') ? [String(v[r][h.indexOf('invoiceNo')])] : [],
+        payee: receiptPayee(text), via: /paypal/i.test(text) ? 'PayPal' : ''
+      };
+      var p = providerById_(String(v[r][h.indexOf('provider')] || '')) || matchProvider(text, getProviders_());
+      var before = sh.getLastRow();
+      var out = receiptToBill_(info, p, text, { messageId: msgId, sender: sender, emailUrl: msgId ? 'https://mail.google.com/mail/u/0/#all/' + msgId : '' });
+      // receiptToBill_ adds a fresh Payments row with the link; drop the old unlinked one
+      if (sh.getLastRow() > before) { sh.deleteRow(r + 1); v.splice(r, 1); r--; }
+      updateRow_('Log', msgId, { result: out.result });
+    }
+    delete _cache['Payments'];
+  }
+  props.setProperty('bb_receipts_v1', new Date().toISOString());
 }
 
 function saveBill_(bill) {

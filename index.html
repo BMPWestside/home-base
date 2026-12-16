@@ -3428,9 +3428,10 @@ function bbBillCard(b){
   const chip = b.status === "paid" ? `<i class="chip ok">Paid ${niceD(b.paidDate)}</i>` : `<i class="chip ${w.c}">${w.t}</i>`;
   let h = `<div class="bcard"><div class="bch"><span class="amt">${money(b.amount)}</span>${chip}</div>`;
   if (b.flags) h += `<div class="bwhy">▲ ${esc(b.flags)} — worth a look.</div>`;
-  h += `<dl><dt>Due</dt><dd>${niceY(b.dueDate)}</dd>`;
+  const rc = b.source === "receipt";   // saved from a payment receipt that had no bill
+  h += rc ? `<dl><dt>Paid to</dt><dd>${esc(p.name)}</dd><dt>Paid on</dt><dd>${niceY(b.paidDate || b.dueDate)}</dd><dt>From</dt><dd>Payment receipt</dd>` : `<dl><dt>Due</dt><dd>${niceY(b.dueDate)}</dd>`;
   if (b.period) h += `<dt>Period</dt><dd>${esc(b.period)}</dd>`;
-  if (b.issueDate) h += `<dt>Issued</dt><dd>${niceY(b.issueDate)}</dd>`;
+  if (b.issueDate && !rc) h += `<dt>Issued</dt><dd>${niceY(b.issueDate)}</dd>`;
   if (b.invoiceNo) h += `<dt>Invoice</dt><dd>${esc(b.invoiceNo)}</dd>`;
   if (b.accountNo) h += `<dt>Account</dt><dd>${esc(b.accountNo)}</dd>`;
   if (b.autopay) h += `<dt>Payment</dt><dd>Automatic debit</dd>`;
@@ -3438,7 +3439,7 @@ function bbBillCard(b){
   h += `<div class="bnote"><label>Description</label><div class="bnr"><input id="bNote" maxlength="200" placeholder="Add a description…" value="${esc(b.notes||"")}" data-id="${esc(b.id)}"><button type="button" id="bNoteSave">Save</button></div></div>`;
   if (b.billerCode && b.status !== "paid") h += `<div class="bpay"><div><span>BPAY biller code</span><b>${esc(b.billerCode)}</b></div><button data-copy="${esc(b.billerCode)}" data-what="Biller code">Copy</button>${b.bpayRef ? `<div><span>Reference</span><b>${esc(b.bpayRef)}</b></div><button data-copy="${esc(b.bpayRef)}" data-what="Reference">Copy</button>` : ""}</div>`;
   h += `<div class="ra">`;
-  if (b.fileUrl || b.emailUrl) h += `<a class="pill" href="${esc(b.fileUrl || b.emailUrl)}" target="_blank" rel="noopener">📄 Bill</a>`;
+  if (b.fileUrl || b.emailUrl) h += `<a class="pill" href="${esc(b.fileUrl || b.emailUrl)}" target="_blank" rel="noopener">📄 ${rc ? "Receipt" : "Bill"}</a>`;
   if (b.status !== "paid"){
     if (p.payUrl && !b.autopay) h += `<a class="pill" href="${esc(p.payUrl)}" target="_blank" rel="noopener">↗ Pay</a>`;
     h += `<button class="pill c" data-paid="${esc(b.id)}">✓ Mark paid</button>`;
