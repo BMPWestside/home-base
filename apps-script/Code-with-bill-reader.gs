@@ -73,7 +73,7 @@ function handle_(p) {
   if (p.op === 'ver') return out_({ ok: true, version: ver() });
   if (p.op === 'remSetup') { try { return out_(remSetup_(p)); } catch (e) { return out_({ ok: false, error: 'setup: ' + e.message }); } }
   if (p.op === 'notify') { try { ['S', 'D'].forEach(w => { if (w !== p.who) wpSend_(w, { title: String(p.title || 'Home Base').slice(0, 80), body: String(p.message || '').slice(0, 200) }); }); return out_({ ok: true }); } catch (e) { return out_({ ok: false, error: e.message }); } }
-  if (p.op === 'billLog') { try { const rows = bbTable_('Log').slice(-40).reverse().map(r => ({ date: r.date instanceof Date ? Utilities.formatDate(r.date, 'Australia/Sydney', "yyyy-MM-dd'T'HH:mm") : String(r.date || ''), subject: r.subject, result: r.result })); return out_({ ok: true, rows: rows }); } catch (e) { return out_({ ok: false, error: e.message }); } }
+  if (p.op === 'billLog') { try { const rows = bbTable_('Log').slice(-40).reverse().map(r => ({ date: r.date instanceof Date ? Utilities.formatDate(r.date, 'Australia/Sydney', "yyyy-MM-dd'T'HH:mm") : String(r.date || ''), subject: r.subject, result: r.result })); return out_({ ok: true, rows: rows, reader: billReaderState_() }); } catch (e) { return out_({ ok: false, error: e.message }); } }
   if (p.op === 'pushKey') { try { return out_({ ok: true, key: wpVapid_().pub }); } catch (e) { return out_({ ok: false, error: e.message }); } }
   if (p.op === 'pushSub') { try { return out_(wpSubscribe_(p)); } catch (e) { return out_({ ok: false, error: e.message }); } }
   if (p.op === 'remStatus') { try { return out_(remStatus_(p)); } catch (e) { return out_({ ok: false, error: e.message }); } }
@@ -196,6 +196,12 @@ function bbAppend_(name, obj) {
   const sh = bbSheet_().getSheetByName(name), h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
   const row = h.map(k => obj[k] == null ? '' : String(obj[k]));
   sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row]);
+}
+/* Whether this script reads bill emails, and how its last hourly read went (shown in the app under Bill emails). */
+function billReaderState_() {
+  const props = PropertiesService.getScriptProperties(), last = Number(props.getProperty('bs_last') || 0);
+  return { on: typeof BS !== 'undefined', last: last ? Utilities.formatDate(new Date(last), 'Australia/Sydney', "yyyy-MM-dd'T'HH:mm") : '',
+    err: props.getProperty('bs_err') || '', receiptErr: props.getProperty('bb_receipts_err') || '' };
 }
 function bbProviders_() { return bbTable_('Providers').filter(p => String(p.active) !== 'false'); }
 function bbData_() {
@@ -1294,6 +1300,7 @@ function scanBills_(days, quiet) {
   if (!lock.tryLock(5000)) return { added: 0 };
   var started = Date.now(), added = [];
   try {
+    try { relinkOldReceipts_(); } catch (e) { PropertiesService.getScriptProperties().setProperty('bb_receipts_err', e.message); }
     tidyReview_();
     var done = {};
     readTable_('Log').forEach(function (r) { done[r.messageId] = true; });
@@ -1322,7 +1329,6 @@ function scanBills_(days, quiet) {
       start += 100;
     } while (threads.length === 100);
     if (days >= CONFIG.BACKFILL_DAYS) PropertiesService.getScriptProperties().deleteProperty('BACKFILL_LEFT');
-    try { relinkOldReceipts_(); } catch (e) { Logger.log('Old receipts: ' + e.message); }
   } finally { lock.releaseLock(); }
 
   if (!quiet) {
@@ -1560,12 +1566,13 @@ function receiptToBill_(info, p, text, base) {
 }
 
 /**
- * Runs once after this update: receipts read earlier that found no bill ("no bill yet")
- * are read again, so each one becomes a paid bill (or is linked to the bill it paid).
+ * At each hourly read: receipts read earlier that found no bill ("no bill yet") are read again,
+ * so each one becomes a paid bill (or is linked to the bill it paid). Once linked, a receipt is
+ * never looked at again, so after the first run this costs nothing. A receipt that fails is
+ * tried again next hour, and the error shows in the app under Bill emails.
  */
 function relinkOldReceipts_() {
-  var props = PropertiesService.getScriptProperties();
-  if (props.getProperty('bb_receipts_v1')) return;
+  var props = PropertiesService.getScriptProperties(), errs = [];
   var sh = sheet_('Payments');
   if (sh && sh.getLastRow() > 1) {
     var v = sh.getDataRange().getValues(), h = v[0];
@@ -1582,16 +1589,19 @@ function relinkOldReceipts_() {
         receiptInvoices: String(v[r][h.indexOf('invoiceNo')] || '') ? [String(v[r][h.indexOf('invoiceNo')])] : [],
         payee: receiptPayee(text), via: /paypal/i.test(text) ? 'PayPal' : ''
       };
-      var p = providerById_(String(v[r][h.indexOf('provider')] || '')) || matchProvider(text, getProviders_());
-      var before = sh.getLastRow();
-      var out = receiptToBill_(info, p, text, { messageId: msgId, sender: sender, emailUrl: msgId ? 'https://mail.google.com/mail/u/0/#all/' + msgId : '' });
-      // receiptToBill_ adds a fresh Payments row with the link; drop the old unlinked one
-      if (sh.getLastRow() > before) { sh.deleteRow(r + 1); v.splice(r, 1); r--; }
-      updateRow_('Log', msgId, { result: out.result });
+      try {
+        var p = providerById_(String(v[r][h.indexOf('provider')] || '')) || matchProvider(text, getProviders_());
+        var before = sh.getLastRow();
+        var out = receiptToBill_(info, p, text, { messageId: msgId, sender: sender, emailUrl: msgId ? 'https://mail.google.com/mail/u/0/#all/' + msgId : '' });
+        // receiptToBill_ adds a fresh Payments row with the link; drop the old unlinked one
+        if (sh.getLastRow() > before) { sh.deleteRow(r + 1); v.splice(r, 1); r--; }
+        updateRow_('Log', msgId, { result: out.result });
+      } catch (e) { errs.push(money_(info.amount) + ' receipt: ' + e.message); }
     }
     delete _cache['Payments'];
   }
-  props.setProperty('bb_receipts_v1', new Date().toISOString());
+  if (errs.length) props.setProperty('bb_receipts_err', errs.slice(0, 3).join('; '));
+  else props.deleteProperty('bb_receipts_err');
 }
 
 function saveBill_(bill) {

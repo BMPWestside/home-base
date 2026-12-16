@@ -254,6 +254,7 @@
   .pbars.bnextbars{margin:0 0 12px}
   .bnextbars .pi{display:grid;place-items:center}
   .blog{display:block;margin:14px auto 4px;padding:8px 14px;border-radius:999px;background:rgba(var(--wl),.08);color:var(--ink);font-size:13px;font-weight:800}
+  .lgwarn{color:#9a3412;font-weight:600}
   .lglist{max-height:55vh;overflow:auto;padding:0 12px}
   .lgrow{display:flex;flex-direction:column;gap:2px;padding:8px 2px;border-top:1px solid rgba(var(--wl),.07)}
   .lgrow b{font-size:14px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -3335,9 +3336,15 @@ async function bbShowLog(){
   const body = menu.querySelector("#lgBody"); if (!body) return;
   if (!r || !r.ok){ body.innerHTML = r && r.error === "unknown op" ? "Update your Google script (latest Code.gs) to see this." : "Couldn't load the email log."; return; }
   const tone = s => /^(due|paid|receipt|added|saved)/i.test(s) ? "ok" : /review|unread|check/i.test(s) ? "warn" : /skip|dup|ignore|no amount|not a bill/i.test(s) ? "skip" : "";
-  body.outerHTML = r.rows.length ? `<div class="lglist">${r.rows.map(x => `<div class="lgrow ${tone(String(x.result))}"><b>${esc(String(x.subject || "(no subject)"))}</b><span>${esc(String(x.date || "").slice(0, 16).replace("T", " "))} · ${esc(String(x.result || ""))}</span></div>`).join("")}</div>
-      <div class="note">Don't see a bill email here? BillBell never received it. In Gmail, add the <b>Billbell</b> label to that email (or forward it to your BillBell address) and it's picked up within 15 minutes.</div>`
-    : `<div class="note">No bill emails read yet. Emails with the <b>Billbell</b> label in Gmail are read every 15 minutes.</div>`;
+  const rd = r.reader, when = s => s ? esc(niceD(s.slice(0, 10)) + ", " + s.slice(11, 16)) : "";
+  const state = !rd ? "" : !rd.on
+    ? `<div class="note lgwarn">⚠️ Your Google script isn't reading bill emails, so new bills and receipts won't show. In your script, paste <b>Code-with-bill-reader.gs</b> (not Code.gs), put your house key back, then save a New version.</div>`
+    : rd.err ? `<div class="note lgwarn">⚠️ The last read of your bill emails stopped: ${esc(rd.err)}</div>`
+    : rd.receiptErr ? `<div class="note lgwarn">⚠️ Some receipts couldn't be saved as paid bills yet: ${esc(rd.receiptErr)}</div>`
+    : rd.last ? `<div class="note">Bill emails last read ${when(rd.last)}. They're read once an hour.</div>` : `<div class="note">Bill emails haven't been read yet. They're read once an hour.</div>`;
+  body.outerHTML = state + (r.rows.length ? `<div class="lglist">${r.rows.map(x => `<div class="lgrow ${tone(String(x.result))}"><b>${esc(String(x.subject || "(no subject)"))}</b><span>${esc(String(x.date || "").slice(0, 16).replace("T", " "))} · ${esc(String(x.result || ""))}</span></div>`).join("")}</div>
+      <div class="note">Don't see a bill email here? BillBell never received it. In Gmail, add the <b>Billbell</b> label to that email (or forward it to your BillBell address) and it's picked up within the hour.</div>`
+    : `<div class="note">No bill emails read yet. Emails with the <b>Billbell</b> label in Gmail are read every hour.</div>`);
 }
 function bbPaidHTML(){
   const list = bbPaid().sort((a,b) => (b.paidDate||b.dueDate||"") > (a.paidDate||a.dueDate||"") ? 1 : -1);
