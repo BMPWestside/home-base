@@ -1195,6 +1195,9 @@
   html body:not([data-look="classic"]) .hwel :is(b,span,#hDay,#hDateFull,.hwx){color:var(--heroInk) !important}
   html body:not([data-look="classic"]) .hwel .hclock{color:var(--heroAcc) !important}
   html body:not([data-look="classic"]) .hwel .hw1 b :is(.hg,.hn){color:var(--heroAcc) !important;text-shadow:none !important}
+  /* glass on: the welcome card is see-through like the other cards, so its text uses the card colours, not the hero's white */
+  html body[data-glass="on"][data-look] .hwel{color:var(--ink) !important;text-shadow:none !important}
+  html body[data-glass="on"][data-look] .hwel :is(b,span,#hDay,#hDateFull,.hwx,.wxt){color:var(--ink) !important;text-shadow:none !important}
 </style>
 <script>
 (function(){
