@@ -1163,14 +1163,15 @@
   .dseg button.duo .dsm svg.hi .f{fill:currentColor;fill-opacity:.24}
   .dgv{float:right;font-weight:800;color:var(--acc);text-transform:none;letter-spacing:0}
   .dglass{display:flex;align-items:center;gap:8px;padding:0 4px 10px;font-size:11px;font-weight:700;color:var(--soft)}
-  .dglass input{flex:1;accent-color:var(--acc);height:28px}
+  .dglass input{flex:1;accent-color:var(--acc);height:28px;min-width:0}
+  .dgr{border:0;background:rgba(var(--wl),.08);color:var(--acc);font-weight:800;font-size:11px;padding:5px 8px;border-radius:9px}
   html body[data-look="clear"]::before{background:radial-gradient(circle at 12% 8%,rgba(96,165,250,.6),transparent 42%),radial-gradient(circle at 92% 28%,rgba(244,114,182,.5),transparent 44%),radial-gradient(circle at 28% 88%,rgba(52,211,153,.4),transparent 48%),radial-gradient(circle at 85% 85%,rgba(250,204,21,.3),transparent 40%),linear-gradient(180deg,var(--top),var(--bottom))}
   html body.dark[data-look="clear"]::before{background:radial-gradient(circle at 12% 8%,rgba(59,130,246,.45),transparent 42%),radial-gradient(circle at 92% 28%,rgba(217,70,239,.38),transparent 44%),radial-gradient(circle at 28% 88%,rgba(16,185,129,.28),transparent 48%),linear-gradient(180deg,var(--top),var(--bottom))}
-  html body:is([data-look="clear"],[data-look="ocean"]) :is(.exc,.setc,.bcard,.hubseg,.hquick button,.insrng button:not(.on),.bsum > *,.bnext,.bcal,.pchip,.bseg,.btile,.rcard,.trk-add,.today:not(.day),.gas){
-    background:rgba(255,255,255,var(--gA)) !important;border:1px solid rgba(255,255,255,var(--gBd)) !important;
+  html body[data-glass="on"][data-look] :is(.exc,.setc,.bcard,.hubseg,.hquick button,.insrng button:not(.on),.bsum > *,.bnext,.bcal,.pchip,.bseg,.btile,.rcard,.trk-add,.today:not(.day),.gas){
+    background:color-mix(in srgb,var(--gCard) var(--gP),transparent) !important;border:1px solid rgba(255,255,255,var(--gBd)) !important;
     -webkit-backdrop-filter:blur(var(--gB)) saturate(1.7) !important;backdrop-filter:blur(var(--gB)) saturate(1.7) !important;
     box-shadow:0 8px 24px rgba(0,0,0,var(--gS)),inset 0 1px 0 rgba(255,255,255,var(--gBd)) !important}
-  html body:is([data-look="clear"],[data-look="ocean"]) nav.tabs{background:rgba(255,255,255,var(--gA)) !important;border-top:1px solid rgba(255,255,255,var(--gBd)) !important;-webkit-backdrop-filter:blur(var(--gB)) saturate(1.7) !important;backdrop-filter:blur(var(--gB)) saturate(1.7) !important}
+  html body[data-glass="on"][data-look] nav.tabs{background:color-mix(in srgb,var(--gCard) var(--gP),transparent) !important;border-top:1px solid rgba(255,255,255,var(--gBd)) !important;-webkit-backdrop-filter:blur(var(--gB)) saturate(1.7) !important;backdrop-filter:blur(var(--gB)) saturate(1.7) !important}
   html body[data-look="clear"] .hwel{-webkit-backdrop-filter:blur(var(--gB)) saturate(1.7) !important;backdrop-filter:blur(var(--gB)) saturate(1.7) !important}
   .dnote{font-size:12.5px;color:var(--soft);padding:2px 6px 8px;line-height:1.35}
   /* fonts */
@@ -1847,13 +1848,13 @@ const LOOKS = {
   clear:{ name:"Clear Glass", sw:["#bfdbfe","#fbcfe8"] }
 };
 const GLASS_LOOKS = ["ocean","clear"];
-const DESIGN_DEF = { look:"classic", icons:"emoji", font:"system", glass:60 };
+const DESIGN_DEF = { look:"classic", icons:"emoji", font:"system", glass:null };   // glass null = each look as designed
 function design(){
   const d = Object.assign({}, DESIGN_DEF, S.design || {});
   if (!LOOKS[d.look]) d.look = "classic";
   if (!["emoji","line","duo"].includes(d.icons)) d.icons = "emoji";
   if (!["system","rounded","serif","modern"].includes(d.font)) d.font = "system";
-  d.glass = Math.max(0, Math.min(100, Math.round(+d.glass))); if (isNaN(d.glass)) d.glass = 60;
+  if (d.glass != null){ d.glass = Math.max(0, Math.min(100, Math.round(+d.glass))); if (isNaN(d.glass)) d.glass = null; }
   return d;
 }
 const CITRUS_ACC = { home:"#ff5a36", settings:"#ff5a36", shopping:"#f97316", personal:"#8b5cf6", bills:"#0284c7", expenses:"#16a34a" };
@@ -1908,15 +1909,22 @@ function applyDesign(){
   hiSweep();
 }
 // how see-through the glass looks are: 0% = frosted, 100% = fully clear
+const glassVal = d => d.glass != null ? d.glass : (GLASS_LOOKS.includes(d.look) || d.look === "classic" ? 60 : 0);
 function applyGlass(d){
   d = d || design();
-  const o = 1 - d.glass / 100, dk = isDark(), v = {
+  const on = GLASS_LOOKS.includes(d.look) || d.glass != null;
+  if (document.body) document.body.dataset.glass = on ? "on" : "off";
+  let th = {}; try { th = theme(); } catch(e){}
+  const solid = !!th.card;
+  const o = 1 - glassVal(d) / 100, dk = isDark(), v = {
     "--gA": (dk ? .03 + o * .22 : .06 + o * .6).toFixed(3),
+    "--gP": (solid ? 15 + o * 85 : (dk ? 3 + o * 22 : 6 + o * 60)).toFixed(1) + "%",
+    "--gCard": th.card || "#ffffff",
     "--gBd": (dk ? .08 + o * .2 : .35 + o * .45).toFixed(3),
     "--gB": (4 + o * 26).toFixed(1) + "px",
     "--gS": (dk ? .15 + o * .2 : .03 + o * .08).toFixed(3) };
   [document.documentElement, document.body].forEach(el => { if (!el) return;
-    Object.entries(v).forEach(([k, x]) => GLASS_LOOKS.includes(d.look) ? el.style.setProperty(k, x) : el.style.removeProperty(k)); });
+    Object.entries(v).forEach(([k, x]) => on ? el.style.setProperty(k, x) : el.style.removeProperty(k)); });
 }
 // swap emoji for the chosen icon set wherever an icon sits on its own
 const HI_SEL = ".band .ic,.stitle .ic,.rli,.exic,.excats button > span,.hti,.hquick button > span,.si,.psi,.emojis button,.lrow .prev,.rlprev .rli";
@@ -5458,6 +5466,7 @@ function renderHome(){
 let SSEG = "look";
 try { SSEG = localStorage.getItem("hb_sseg") || "look"; } catch(e){}
 if (!["look","feat","money","phone"].includes(SSEG)) SSEG = "look";
+const glassLabel = d => d.glass == null && !GLASS_LOOKS.includes(d.look) ? "As designed" : glassVal(d) + "% clear";
 function styleCard(){
   const d = design();
   const looks = Object.entries(LOOKS).map(([k, l]) => `<button data-dl="${k}" class="${d.look === k ? "on" : ""}"><i style="background:linear-gradient(135deg,${l.sw[0]} 50%,${l.sw[1]} 50%)"></i>${l.name}</button>`).join("");
@@ -5466,8 +5475,8 @@ function styleCard(){
   return `<div class="setc"><div class="sth">Style</div>
     <div class="sl">Look</div><div class="dlooks">${looks}</div>
     <div class="sl">Icons</div><div class="dseg">${icons}</div>
-    ${GLASS_LOOKS.includes(d.look) ? `<div class="sl">Glass <span class="dgv" id="dgv">${d.glass}% clear</span></div>
-    <div class="dglass"><span>Frosted</span><input type="range" id="dglass" min="0" max="100" step="5" value="${d.glass}" aria-label="How clear the glass is"><span>Clear</span></div>` : ""}
+    <div class="sl">Glass <span class="dgv" id="dgv">${glassLabel(d)}</span></div>
+    <div class="dglass"><span>Frosted</span><input type="range" id="dglass" min="0" max="100" step="5" value="${glassVal(d)}" aria-label="How clear the glass is"><span>Clear</span>${d.glass != null ? `<button id="dgr" class="dgr">Reset</button>` : ""}</div>
     <div class="sl">Font</div><div class="dseg">${fonts}</div>
     ${d.look === "classic" ? "" : `<div class="dnote">Light and dark follow the Mode below. Pick Classic to choose colours for each tab.</div>`}</div>`;
 }
@@ -5511,8 +5520,9 @@ function renderSettingsPage(){
   host.querySelectorAll("[data-dl],[data-di],[data-df]").forEach(b => b.onclick = () => {
     const d = design(); if (b.dataset.dl) d.look = b.dataset.dl; if (b.dataset.di) d.icons = b.dataset.di; if (b.dataset.df) d.font = b.dataset.df;
     S.design = d; save(); render(); });
-  on("#dglass", "oninput", e => { const d = design(); d.glass = +e.target.value; S.design = d; applyGlass(d); const t = q("#dgv"); if (t) t.textContent = d.glass + "% clear"; });
-  on("#dglass", "onchange", () => save());
+  on("#dglass", "oninput", e => { const d = design(); d.glass = +e.target.value; S.design = d; applyGlass(d); const t = q("#dgv"); if (t) t.textContent = glassLabel(d); });
+  on("#dglass", "onchange", () => { save(); if (!q("#dgr")) renderSettingsPage(); });
+  on("#dgr", "onclick", () => { const d = design(); d.glass = null; S.design = d; save(); render(); });
   on("#smode", "onchange", e => { S.mode = e.target.value; save(); render(); });
   on("#tsz", "onchange", e => { S.textSize = e.target.value; save(); applyTextSize(); });
   on("#ais", "onchange", e => { S.aisles = e.target.value === "1"; save(); });
