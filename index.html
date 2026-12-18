@@ -75,7 +75,7 @@
   .bconf .q{font-weight:700;font-size:16px;flex:1}
   .bconf .bb{display:flex;gap:8px;flex:none}
   .bconf .yes{background:#e5483f;color:#fff;padding:9px 14px;border-radius:10px;font-weight:800}
-  .bconf .no{background:rgba(var(--wl),.15);color:#fff;padding:9px 14px;border-radius:10px;font-weight:700}
+  .bconf .no{background:rgba(var(--wl),.15);color:inherit;padding:9px 14px;border-radius:10px;font-weight:700}
   body.shopping .band{text-align:left;padding-left:18px}
   .band .t{font-size:18px;font-weight:700;line-height:1.15;word-break:break-word}
   .band .ic{margin-right:8px}
@@ -612,7 +612,7 @@
   body.light .band{border:1px solid rgba(255,255,255,.8);box-shadow:0 6px 18px rgba(70,50,120,.10),inset 0 1px 0 rgba(255,255,255,.95);opacity:.96}
   body.light .menu{background:color-mix(in srgb,#fff 60%,transparent) !important;-webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8)}
   body.light .tabs{background:rgba(255,255,255,.4) !important}
-  body.light .hwel{background:linear-gradient(135deg,color-mix(in srgb,var(--acc) 82%,#fff),color-mix(in srgb,var(--acc) 55%,#ff9ec4)) !important;border:1px solid rgba(255,255,255,.6) !important;box-shadow:0 10px 30px color-mix(in srgb,var(--acc) 35%,transparent),inset 0 1px 0 rgba(255,255,255,.6) !important;color:#fff}
+  body.light .hwel{background:linear-gradient(135deg,color-mix(in srgb,var(--acc) 90%,#000),color-mix(in srgb,var(--acc) 70%,#9d174d)) !important;border:1px solid rgba(255,255,255,.6) !important;box-shadow:0 10px 30px color-mix(in srgb,var(--acc) 35%,transparent),inset 0 1px 0 rgba(255,255,255,.6) !important;color:#fff}
   body.light .hwel b,body.light .hwel #hDay,body.light .hwel .hclock{color:#fff}
   body.light .hwel span{color:rgba(255,255,255,.9)}
   :root{--bad:#ff9a8f;--good:#7ee2a6;--warn:#ffc27a}
@@ -1145,7 +1145,7 @@
   body[data-icons="duo"] svg.hi .f{fill:currentColor;fill-opacity:.24}
   body[data-icons="duo"] nav.tabs .tab svg .f{fill:currentColor;fill-opacity:.24}
   body[data-icons="duo"] nav.tabs .tab.on svg .f{fill-opacity:.35}
-  .rli svg.hi{color:#fff;width:.95em;height:.95em}
+  .rli svg.hi{color:var(--rlFg,#fff);width:.95em;height:.95em}
   .exic svg.hi,.excats button span svg.hi{color:var(--ink)}
   .band .ic svg.hi{width:1.05em;height:1.05em}
   .hil{display:inline-flex;margin-right:.3em;vertical-align:-.05em}
@@ -1165,8 +1165,8 @@
   .dglass{display:flex;align-items:center;gap:8px;padding:0 4px 10px;font-size:11px;font-weight:700;color:var(--soft)}
   .dglass input{flex:1;accent-color:var(--acc);height:28px;min-width:0}
   .dgr{border:0;background:rgba(var(--wl),.08);color:var(--acc);font-weight:800;font-size:11px;padding:5px 8px;border-radius:9px}
-  html body[data-look="clear"]::before{background:radial-gradient(circle at 12% 8%,rgba(96,165,250,.6),transparent 42%),radial-gradient(circle at 92% 28%,rgba(244,114,182,.5),transparent 44%),radial-gradient(circle at 28% 88%,rgba(52,211,153,.4),transparent 48%),radial-gradient(circle at 85% 85%,rgba(250,204,21,.3),transparent 40%),linear-gradient(180deg,var(--top),var(--bottom))}
-  html body.dark[data-look="clear"]::before{background:radial-gradient(circle at 12% 8%,rgba(59,130,246,.45),transparent 42%),radial-gradient(circle at 92% 28%,rgba(217,70,239,.38),transparent 44%),radial-gradient(circle at 28% 88%,rgba(16,185,129,.28),transparent 48%),linear-gradient(180deg,var(--top),var(--bottom))}
+  html body[data-look="clear"]::before{background:radial-gradient(circle at 12% 8%,rgba(96,165,250,.42),transparent 42%),radial-gradient(circle at 92% 28%,rgba(244,114,182,.36),transparent 44%),radial-gradient(circle at 28% 88%,rgba(52,211,153,.32),transparent 48%),radial-gradient(circle at 85% 85%,rgba(250,204,21,.26),transparent 40%),linear-gradient(180deg,var(--top),var(--bottom))}
+  html body.dark[data-look="clear"]::before{background:radial-gradient(circle at 12% 8%,rgba(59,130,246,.34),transparent 42%),radial-gradient(circle at 92% 28%,rgba(217,70,239,.28),transparent 44%),radial-gradient(circle at 28% 88%,rgba(16,185,129,.22),transparent 48%),linear-gradient(180deg,var(--top),var(--bottom))}
   html body[data-glass="on"][data-look] :is(.exc,.setc,.bcard,.hubseg,.hquick button,.insrng button:not(.on),.bsum > *,.bnext,.bcal,.pchip,.bseg,.btile,.rcard,.trk-add,.today:not(.day),.gas){
     background:color-mix(in srgb,var(--gCard) var(--gP),transparent) !important;border:1px solid rgba(255,255,255,var(--gBd)) !important;
     -webkit-backdrop-filter:blur(var(--gB)) saturate(1.7) !important;backdrop-filter:blur(var(--gB)) saturate(1.7) !important;
@@ -1857,7 +1857,8 @@ function design(){
   if (d.glass != null){ d.glass = Math.max(0, Math.min(100, Math.round(+d.glass))); if (isNaN(d.glass)) d.glass = null; }
   return d;
 }
-const CITRUS_ACC = { home:"#ff5a36", settings:"#ff5a36", shopping:"#f97316", personal:"#8b5cf6", bills:"#0284c7", expenses:"#16a34a" };
+const CITRUS_ACC = { home:"#ff5a36", settings:"#ff5a36", shopping:"#f97316", personal:"#8b5cf6", bills:"#0284c7", expenses:"#16a34a" };   // dark mode
+const CITRUS_ACC_L = { home:"#d1361a", settings:"#d1361a", shopping:"#c2410c", personal:"#7c3aed", bills:"#0369a1", expenses:"#15803d" };   // light mode, deep enough for white text
 function lookTheme(k, dark, tab){
   const T = {
     navygold: dark
@@ -1873,24 +1874,24 @@ function lookTheme(k, dark, tab){
   };
   if (T[k]) return Object.assign({ name:LOOKS[k].name }, T[k]);
   if (k === "citrus"){
-    const A = CITRUS_ACC[tab] || CITRUS_ACC.home;
+    const A = (dark ? CITRUS_ACC : CITRUS_ACC_L)[tab] || (dark ? CITRUS_ACC : CITRUS_ACC_L).home;
     return dark
       ? { name:"Citrus Pop", top:mixH(A,"#120c09",.86), bottom:"#0c0907", acc:mixH(A,"#ffffff",.12), soft:"#cdb9a6", ink:"#fff6ea", onacc:"#1a0f08", menu:"#1d1512", a:mixH(A,"#000000",.35), b:mixH(A,"#000000",.55), fa:"#ffffff", fb:"#ffffff", row:"rgba(255,255,255,.06)", wl:"255,255,255",
-          card:"#1d1512", line:"rgba(255,255,255,.07)", shadow:"0 3px 0 rgba(0,0,0,.35)", hero:`linear-gradient(135deg,${mixH(A,"#000000",.2)},${mixH(A,"#000000",.5)})`, heroLine:"rgba(255,255,255,.08)", heroInk:"#ffffff", heroAcc:"#ffd166" }
+          card:"#1d1512", line:"rgba(255,255,255,.07)", shadow:"0 3px 0 rgba(0,0,0,.35)", hero:`linear-gradient(135deg,${mixH(A,"#000000",.3)},${mixH(A,"#000000",.55)})`, heroLine:"rgba(255,255,255,.08)", heroInk:"#ffffff", heroAcc:"#ffe08a" }
       : { name:"Citrus Pop", top:"#fff6e9", bottom:"#ffffff", acc:A, soft:"#7a5a44", ink:"#2b1a10", onacc:"#ffffff", menu:"#ffffff", a:A, b:mixH(A,"#000000",.18), fa:"#ffffff", fb:"#ffffff", row:"#ffffff", wl:"43,26,16",
-          card:"#ffffff", line:"rgba(43,26,16,.06)", shadow:"0 3px 0 rgba(43,26,16,.07),0 8px 20px rgba(43,26,16,.05)", hero:`linear-gradient(135deg,${A},${mixH(A,"#000000",.22)})`, heroLine:"rgba(255,255,255,.4)", heroInk:"#ffffff", heroAcc:"#fff3c4" };
+          card:"#ffffff", line:"rgba(43,26,16,.06)", shadow:"0 3px 0 rgba(43,26,16,.07),0 8px 20px rgba(43,26,16,.05)", hero:`linear-gradient(135deg,${A},${mixH(A,"#000000",.22)})`, heroLine:"rgba(255,255,255,.4)", heroInk:"#ffffff", heroAcc:"#fff6d6" };
   }
   if (k === "clear") return dark
-    ? { name:"Clear Glass", top:"#0b1533", bottom:"#1b0b2e", acc:"#93c5fd", soft:"#a5b4cf", ink:"#f1f5ff", onacc:"#0b1533", menu:"#141c3a", a:"#1e3a8a", b:"#581c87", fa:"#e0e7ff", fb:"#fae8ff", row:"rgba(255,255,255,.07)", wl:"255,255,255",
+    ? { name:"Clear Glass", top:"#0b1533", bottom:"#1b0b2e", acc:"#93c5fd", soft:"#c3cde0", ink:"#f1f5ff", onacc:"#0b1533", menu:"#141c3a", a:"#1e3a8a", b:"#581c87", fa:"#e0e7ff", fb:"#fae8ff", row:"rgba(255,255,255,.07)", wl:"255,255,255",
         hero:"rgba(255,255,255,var(--gA))", heroLine:"rgba(255,255,255,.22)", heroInk:"#ffffff", heroAcc:"#93c5fd", shadow:"0 10px 30px rgba(0,0,0,.35)" }
-    : { name:"Clear Glass", top:"#dbeafe", bottom:"#fce7f3", acc:"#2563eb", soft:"#475569", ink:"#0f172a", onacc:"#ffffff", menu:"#ffffff", a:"#93c5fd", b:"#f9a8d4", fa:"#0f172a", fb:"#0f172a", row:"rgba(255,255,255,.5)", wl:"15,23,42",
-        hero:"rgba(255,255,255,var(--gA))", heroLine:"rgba(255,255,255,.85)", heroInk:"#0f172a", heroAcc:"#2563eb", shadow:"0 10px 30px rgba(30,41,59,.10)" };
+    : { name:"Clear Glass", top:"#dbeafe", bottom:"#fce7f3", acc:"#1d4ed8", soft:"#334155", ink:"#0f172a", onacc:"#ffffff", menu:"#ffffff", a:"#93c5fd", b:"#f9a8d4", fa:"#0f172a", fb:"#0f172a", row:"rgba(255,255,255,.5)", wl:"15,23,42",
+        hero:"rgba(255,255,255,var(--gA))", heroLine:"rgba(255,255,255,.85)", heroInk:"#0f172a", heroAcc:"#1d4ed8", shadow:"0 10px 30px rgba(30,41,59,.10)" };
   // ocean: keeps the glass cards
   return dark
-    ? { name:"Ocean Glass", top:"#06303a", bottom:"#0b0d2b", acc:"#5eead4", soft:"#9cc7d1", ink:"#eafffb", onacc:"#04312c", menu:"#0c2a3a", a:"#0f4c55", b:"#272c6b", fa:"#bff7ee", fb:"#e2e4ff", row:"rgba(255,255,255,.08)", wl:"255,255,255",
+    ? { name:"Ocean Glass", top:"#06303a", bottom:"#0b0d2b", acc:"#5eead4", soft:"#b9dde5", ink:"#eafffb", onacc:"#04312c", menu:"#0c2a3a", a:"#0f4c55", b:"#272c6b", fa:"#bff7ee", fb:"#e2e4ff", row:"rgba(255,255,255,.08)", wl:"255,255,255",
         hero:"linear-gradient(135deg,#0f766e,#3730a3)", heroLine:"rgba(255,255,255,.18)", heroInk:"#ffffff", heroAcc:"#99f6e4", shadow:"0 10px 30px rgba(0,0,0,.3)" }
     : { name:"Ocean Glass", top:"#d4f4ef", bottom:"#e2e4ff", acc:"#0f766e", soft:"#3d5f6b", ink:"#0d2a33", onacc:"#ffffff", menu:"#ffffff", a:"#7fd9cf", b:"#a9b4ff", fa:"#0d2a33", fb:"#0d2a33", row:"rgba(255,255,255,.55)", wl:"13,42,51",
-        hero:"linear-gradient(135deg,#14b8a6,#6366f1)", heroLine:"rgba(255,255,255,.6)", heroInk:"#ffffff", heroAcc:"#ccfbf1", shadow:"0 10px 30px rgba(15,118,110,.18)" };
+        hero:"linear-gradient(135deg,#0f766e,#4338ca)", heroLine:"rgba(255,255,255,.6)", heroInk:"#ffffff", heroAcc:"#ccfbf1", shadow:"0 10px 30px rgba(15,118,110,.18)" };
 }
 let _hiFontLink = false;
 function applyDesign(){
@@ -1917,8 +1918,8 @@ function applyGlass(d){
   let th = {}; try { th = theme(); } catch(e){}
   const solid = !!th.card;
   const o = 1 - glassVal(d) / 100, dk = isDark(), v = {
-    "--gA": (dk ? .03 + o * .22 : .06 + o * .6).toFixed(3),
-    "--gP": (solid ? 15 + o * 85 : (dk ? 3 + o * 22 : 6 + o * 60)).toFixed(1) + "%",
+    "--gA": (dk ? .03 + o * .11 : .06 + o * .6).toFixed(3),
+    "--gP": (solid ? 15 + o * 85 : (dk ? 3 + o * 11 : 6 + o * 60)).toFixed(1) + "%",
     "--gCard": th.card || "#ffffff",
     "--gBd": (dk ? .08 + o * .2 : .35 + o * .45).toFixed(3),
     "--gB": (4 + o * 26).toFixed(1) + "px",
@@ -1939,6 +1940,7 @@ function hiSweep(){
     const t = (el.textContent || "").trim(), n = HI_EMO[t];
     if (!n) return;
     el.dataset.emo = t; el.innerHTML = hiSvg(n);
+    if (el.classList.contains("rli")) el.style.setProperty("--rlFg", fgOn(el.style.backgroundColor));
   });
   // labels that start with an emoji ("🧾 Bills"): swap just that emoji
   if (d.icons === "emoji") return;
@@ -1948,6 +1950,12 @@ function hiSweep(){
     tn.nodeValue = tn.nodeValue.slice(m[0].length);
     const sp = document.createElement("span"); sp.className = "hil"; sp.innerHTML = hiSvg(HI_EMO[m[1]]); el.insertBefore(sp, tn);
   });
+}
+// dark or white icon, whichever reads better on a coloured circle
+function fgOn(c){
+  const m = /(\d+)\D+(\d+)\D+(\d+)/.exec(c || ""); if (!m) return "#fff";
+  const L = [m[1], m[2], m[3]].map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); });
+  return (.2126 * L[0] + .7152 * L[1] + .0722 * L[2]) > .3 ? "#1c1c1e" : "#fff";
 }
 const HI_LBL = ".hsh > span,.hubseg > button,.pseg > button,.sth,.inskey,.hl > b,.rwarn";
 let _hiQ = false;
